@@ -247,8 +247,9 @@
   }
   function telaRel() {
     abrir(`<div class="vh-grab"></div><p class="vh-q">📄 Relatório do ${esc(carro().nome)}</p>
+      <p class="vh-l">Modelo</p><div class="vh-pick vh-per"><button type="button" data-vrelm="completo" class="${relMod === 'completo' ? 'on' : ''}">💰 Completo</button><button type="button" data-vrelm="garagem" class="${relMod === 'garagem' ? 'on' : ''}">🏁 Desempenho</button></div>
       <p class="vh-l">Período</p><div class="vh-pick vh-per">${PER.map(([k, n]) => `<button type="button" data-vrelp="${k}" class="${relPer === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-      <p class="vh-s">O PDF traz resumo, gráficos de gastos e consumo, lembretes e todos os registros. A planilha abre no Excel ou no Google Planilhas.</p>
+      <p class="vh-s">${relMod === 'garagem' ? 'Estilo garagem, sem valores em reais: hodômetro, km/L, rodagem, manutenções e diário de abastecimentos.' : 'Resumo, gráficos de gastos e consumo, lembretes e todos os registros, com valores.'} A planilha abre no Excel ou no Google Planilhas.</p>
       <p class="vh-erro" id="vh-erro"></p>
       <button type="button" class="vh-btn" data-vrelpdf>📄 Gerar PDF</button>
       <button type="button" class="vh-btn sec" data-vrelcsv>📊 Baixar planilha (CSV)</button>
@@ -318,29 +319,111 @@
   .rbar{display:flex;height:14px;border-radius:9px;overflow:hidden;background:#eef1f3}.rleg{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:8px;font-size:12.5px}.rleg i,.rleg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
   .rt{width:100%;border-collapse:collapse;font-size:11.5px}.rt th{text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:#5b6874;border-bottom:1.5px solid #d5dce2;padding:5px 4px}.rt td{border-bottom:1px solid #eef1f3;padding:5px 4px;vertical-align:top}.rt td.n{text-align:right;white-space:nowrap}.rt small{display:block;color:#5b6874}.rt i{color:#a66300;font-style:normal}
   .rm{font-size:12px;color:#5b6874;margin:6px 0 0}.rl{display:grid;grid-template-columns:1fr auto auto;gap:10px;padding:7px 10px;border-radius:9px;margin-bottom:5px;font-size:12.5px;background:#f3f7f4}.rl span{color:#5b6874}.rl em{font-style:normal;font-weight:800}.rl.venc{background:#fde5e2}.rl.venc em{color:#b42318}.rl.breve{background:#fff1d6}.rl.breve em{color:#a66300}.rl.ok em{color:#1d7a45}.rfoot{text-align:center;font-size:11px;color:#8a96a1}`;
+  // ---------- relatório de desempenho (sem finanças, estilo garagem) ----------
+  let relMod = 'completo';
+  function dadosDes() {
+    const R = dadosRel(), c = consumo();
+    const ab = R.ab.filter((r) => r.km != null).sort((a, b) => a.km - b.km);
+    const ks = R.tanques.map((t) => t.kml);
+    const melhor = R.tanques.reduce((m, t) => (!m || t.kml > m.kml ? t : m), null), pior = R.tanques.reduce((m, t) => (!m || t.kml < m.kml ? t : m), null);
+    const ints = []; for (let i = 1; i < ab.length; i++) ints.push({ km: ab[i].km - ab[i - 1].km, d: Math.max(1, Math.round((new Date(ab[i].data) - new Date(ab[i - 1].data)) / 864e5)) });
+    const kmMed = ints.length ? ints.reduce((s, x) => s + x.km, 0) / ints.length : null, diasMed = ints.length ? ints.reduce((s, x) => s + x.d, 0) / ints.length : null;
+    const todos = R.L.filter((r) => r.km != null).sort((a, b) => String(a.data).localeCompare(b.data));
+    const dIni = todos[0], dFim = todos[todos.length - 1];
+    const diasP = dIni && dFim ? Math.max(1, Math.round((new Date(dFim.data) - new Date(dIni.data)) / 864e5)) : null;
+    const kmDia = diasP && R.rod ? R.rod / diasP : null;
+    const rodMes = {}; for (let i = 1; i < todos.length; i++) { const m = String(todos[i].data).slice(0, 7); rodMes[m] = (rodMes[m] || 0) + Math.max(0, todos[i].km - todos[i - 1].km); }
+    const litMed = ab.length ? R.litros / ab.length : null;
+    return { ...R, melhor, pior, kmMed, diasMed, kmDia, rodMes, litMed, tendencia: ks.length >= 3 ? ks[ks.length - 1] - ks.slice(0, -1).reduce((s, x) => s + x, 0) / (ks.length - 1) : null, cKml: c };
+  }
+  function gauge(v, mn, mx) {
+    const W = 260, cx = 130, cy = 130, r = 100, a0 = Math.PI, val = v == null ? mn : Math.max(mn, Math.min(mx, v)), a = a0 - (val - mn) / (mx - mn) * Math.PI;
+    const pt = (ang, rr) => [cx + rr * Math.cos(ang), cy - rr * Math.sin(ang)];
+    let ticks = ''; for (let k = mn; k <= mx; k += 2) { const t = a0 - (k - mn) / (mx - mn) * Math.PI, [x1, y1] = pt(t, r), [x2, y2] = pt(t, r - 12), [xl, yl] = pt(t, r - 26); ticks += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#e8e8e8" stroke-width="2.5"/><text x="${xl}" y="${yl + 4}" text-anchor="middle" font-size="11" font-family="IBM Plex Mono,monospace" fill="#bdbdbd">${k}</text>`; }
+    const [ex, ey] = pt(a, r - 18);
+    return `<svg viewBox="0 0 ${W} 160" width="260"><path d="M${cx - r} ${cy} A${r} ${r} 0 0 1 ${cx + r} ${cy}" fill="none" stroke="#2e3238" stroke-width="16"/><path d="M${cx - r} ${cy} A${r} ${r} 0 0 1 ${pt(a, r)[0]} ${pt(a, r)[1]}" fill="none" stroke="#f5c400" stroke-width="16"/>${ticks}<line x1="${cx}" y1="${cy}" x2="${ex}" y2="${ey}" stroke="#ff5a1f" stroke-width="4" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="9" fill="#ff5a1f"/></svg>`;
+  }
+  function svgKmlG(T) {
+    if (T.length < 2) return '<p class="gm">O gráfico aparece a partir de dois tanques cheios.</p>';
+    const W = 680, H = 200, l = 40, r = 24, top = 22, b = 168, v = T.map((t) => t.kml), mn = Math.floor(Math.min(...v) - 1), mx = Math.ceil(Math.max(...v) + 1), med = v.reduce((s, x) => s + x, 0) / v.length;
+    const x = (i) => l + i * (W - l - r) / (T.length - 1), y = (k) => b - (k - mn) / (mx - mn) * (b - top);
+    let o = ''; for (let k = mn; k <= mx; k += Math.max(1, Math.round((mx - mn) / 4))) o += `<line x1="${l}" x2="${W - r}" y1="${y(k)}" y2="${y(k)}" stroke="#2e3238"/><text x="${l - 8}" y="${y(k) + 4}" text-anchor="end" font-size="10" font-family="IBM Plex Mono,monospace" fill="#8d9299">${k}</text>`;
+    o += `<line x1="${l}" x2="${W - r}" y1="${y(med)}" y2="${y(med)}" stroke="#f5c400" stroke-dasharray="6 5"/><text x="${W - r}" y="${y(med) - 6}" text-anchor="end" font-size="10" font-family="IBM Plex Mono,monospace" fill="#f5c400">média ${nf(med, 1)}</text>`;
+    o += `<polyline fill="none" stroke="#ff5a1f" stroke-width="3" points="${T.map((t, i) => x(i) + ',' + y(t.kml)).join(' ')}"/>`;
+    T.forEach((t, i) => { o += `<rect x="${x(i) - 4}" y="${y(t.kml) - 4}" width="8" height="8" fill="#ff5a1f"/>`; if (T.length <= 14 || i % 2 === 0) o += `<text x="${x(i)}" y="${b + 17}" text-anchor="middle" font-size="9.5" font-family="IBM Plex Mono,monospace" fill="#8d9299">${br(t.r.data).slice(0, 5)}</text>`; });
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%">${o}</svg>`;
+  }
+  function svgRod(M) {
+    const ks = Object.keys(M).sort().slice(-12); if (!ks.length) return '<p class="gm">Sem km registrado no período.</p>';
+    const W = 680, H = 180, b = 148, top = 20, max = Math.max(...ks.map((k) => M[k])) || 1, bw = Math.min(46, (W - 40) / ks.length - 10), gap = ks.length > 1 ? (W - 40 - ks.length * bw) / (ks.length - 1) : 0;
+    let o = `<line x1="10" x2="${W - 10}" y1="${b}" y2="${b}" stroke="#2e3238"/>`;
+    ks.forEach((k, i) => { const x = 20 + i * (bw + gap), h = M[k] / max * (b - top); o += `<rect x="${x}" y="${b - h}" width="${bw}" height="${h}" fill="#f5c400"/><text x="${x + bw / 2}" y="${b - h - 6}" text-anchor="middle" font-size="10" font-family="IBM Plex Mono,monospace" fill="#e8e8e8">${nf(M[k], 0)}</text><text x="${x + bw / 2}" y="${b + 16}" text-anchor="middle" font-size="10" font-family="IBM Plex Mono,monospace" fill="#8d9299">${MESN[+k.slice(5) - 1]}/${k.slice(2, 4)}</text>`; });
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%">${o}</svg>`;
+  }
+  const HZ = (() => { let o = ''; for (let x = -14; x < 760; x += 28) o += `<polygon points="${x},12 ${x + 12},0 ${x + 26},0 ${x + 14},12" fill="#f5c400"/>`; return `<svg class="hz" viewBox="0 0 740 12" width="740" height="12" preserveAspectRatio="none"><rect width="740" height="12" fill="#16181b"/>${o}</svg>`; })();
+  function htmlDes(X) {
+    const v = X.v, od = X.od ? String(Math.round(X.od.max)).padStart(6, '0') : '------';
+    const dig = od.split('').map((d) => `<span>${d}</span>`).join('');
+    const st = (t, n, u) => `<div class="gs"><small>${t}</small><b>${n}</b>${u ? `<em>${u}</em>` : ''}</div>`;
+    const lem = X.lem.map((l) => { const d = D(l.r), od2 = X.od ? X.od.max : null; let pct = null;
+      if (d.proxKm != null && l.r.km != null && od2 != null) pct = Math.max(0, Math.min(100, (od2 - l.r.km) / (d.proxKm - l.r.km) * 100));
+      else if (d.proxData) { const tot = (new Date(d.proxData) - new Date(l.r.data)) / 864e5, pas = (new Date(hoje()) - new Date(l.r.data)) / 864e5; pct = tot > 0 ? Math.max(0, Math.min(100, pas / tot * 100)) : 100; }
+      return `<div class="gl ${l.st}"><div class="glt"><b>${esc(d.servico === 'Outro' ? d.desc : d.servico)}</b><em>${l.st === 'venc' ? 'VENCIDO' : l.st === 'breve' ? 'EM BREVE' : 'OK'}</em></div><div class="glb"><i style="width:${pct == null ? 0 : pct}%"></i></div><small>${l.tx}</small></div>`; }).join('');
+    const sv = X.sv.slice().reverse().map((r) => { const d = D(r); return `<li><span class="gd">${br(r.data)}</span><span class="gk">${r.km != null ? nf(r.km, 0) + ' km' : '—'}</span><b>${esc(d.servico === 'Outro' ? d.desc : d.servico)}</b>${d.desc && d.servico !== 'Outro' ? `<small>${esc(d.desc)}</small>` : ''}</li>`; }).join('');
+    const tq = X.ab.slice().reverse().slice(0, 30).map((r) => { const d = D(r), k = X.cKml[r.id]; return `<tr><td>${br(r.data)}</td><td>${r.km != null ? nf(r.km, 0) : '—'}</td><td>${esc(d.comb || '')}</td><td>${nf(d.litros, 1)} L</td><td>${k ? nf(k.km, 0) + ' km' : '—'}</td><td class="hl">${k ? nf(k.kml, 1) : d.cheio === false ? 'parcial' : '—'}</td></tr>`; }).join('');
+    const tend = X.tendencia == null ? '' : X.tendencia >= 0.3 ? '▲ melhorando' : X.tendencia <= -0.3 ? '▼ piorando' : '■ estável';
+    return `<div id="rel" class="gar">
+      <section class="gh">${HZ}<div class="ghi"><div><small>RELATÓRIO DE DESEMPENHO · ${esc(X.P.nome.toUpperCase())}</small><h1>${v.emoji || '🚗'} ${esc(v.nome)}</h1><p>${esc([v.modelo, v.ano, v.combustivel].filter(Boolean).join(' · '))}</p></div>${v.placa ? `<div class="plt"><i>BRASIL</i>${esc(v.placa)}</div>` : ''}</div>
+        <div class="odo"><small>HODÔMETRO</small><div class="dg">${dig}<em>km</em></div></div>${HZ}</section>
+      <section class="gg"><div class="gga">${gauge(X.media, 6, 20)}<div class="ggv"><b>${nf(X.media, 1)}</b><span>km/L ${tend ? '· ' + tend : ''}</span></div></div>
+        <div class="gst">${st('RODADOS NO PERÍODO', X.rod ? nf(X.rod, 0) : '—', 'km')}${st('MÉDIA POR DIA', nf(X.kmDia, 0), 'km/dia')}${st('ENTRE ABASTECIMENTOS', X.kmMed ? nf(X.kmMed, 0) : '—', X.diasMed ? 'km · a cada ' + nf(X.diasMed, 0) + ' dias' : 'km')}${st('LITROS NO PERÍODO', nf(X.litros, 1), 'L em ' + X.ab.length + ' abastecimentos')}${st('MELHOR TANQUE', X.melhor ? nf(X.melhor.kml, 1) : '—', X.melhor ? 'km/L · ' + br(X.melhor.r.data) : '')}${st('PIOR TANQUE', X.pior ? nf(X.pior.kml, 1) : '—', X.pior ? 'km/L · ' + br(X.pior.r.data) : '')}</div></section>
+      <section class="gc"><h2><span>01</span>CONSUMO POR TANQUE · km/L</h2>${svgKmlG(X.tanques)}</section>
+      <section class="gc"><h2><span>02</span>QUILÔMETROS RODADOS POR MÊS</h2>${svgRod(X.rodMes)}</section>
+      <section class="gc"><h2><span>03</span>MANUTENÇÃO PROGRAMADA</h2>${lem || '<p class="gm">Nenhum lembrete de manutenção cadastrado.</p>'}</section>
+      <section class="gc"><h2><span>04</span>FICHA DE SERVIÇOS</h2>${sv ? `<ul class="gsv">${sv}</ul>` : '<p class="gm">Nenhum serviço no período.</p>'}</section>
+      <section class="gc"><h2><span>05</span>DIÁRIO DE ABASTECIMENTOS</h2>${tq ? `<table class="gt"><thead><tr><th>DATA</th><th>KM</th><th>COMBUSTÍVEL</th><th>LITROS</th><th>RODOU</th><th>KM/L</th></tr></thead><tbody>${tq}</tbody></table>` : '<p class="gm">Nenhum abastecimento no período.</p>'}</section>
+      <section class="gf">${HZ}<p>DENÁRIO · GARAGEM · gerado em ${br(hoje())}</p></section></div>`;
+  }
+  const DES_CSS = `.gar{width:740px;background:#16181b;color:#e8e8e8;font-family:Barlow,Nunito,system-ui,sans-serif;padding:0}.gar section{background:#16181b;margin:0;padding:0 0 12px}
+  .hz{display:block;width:100%;height:12px}
+  .gh{padding:0!important}.ghi{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:18px 22px 6px}.ghi small,.gs small,.odo small{font:600 10.5px 'IBM Plex Mono',monospace;letter-spacing:.12em;color:#8d9299}.ghi h1{font:800 38px/1 'Barlow Condensed','Barlow',sans-serif;text-transform:uppercase;margin:6px 0 4px;letter-spacing:.02em}.ghi p{margin:0;color:#bdbdbd;font-size:13px}
+  .plt{background:#fff;color:#111;border:3px solid #111;border-radius:6px;font:800 24px 'IBM Plex Mono',monospace;padding:16px 12px 6px;position:relative;letter-spacing:.06em}.plt i{position:absolute;left:0;right:0;top:0;background:#1a46a6;color:#fff;font:700 8px Barlow,sans-serif;letter-spacing:.3em;text-align:center;padding:2px 0;font-style:normal}
+  .odo{padding:6px 22px 18px}.dg{display:flex;gap:5px;align-items:flex-end;margin-top:6px}.dg span{background:#0b0c0e;border:1.5px solid #2e3238;border-radius:6px;font:700 34px 'IBM Plex Mono',monospace;color:#f5f5f5;width:44px;text-align:center;padding:6px 0}.dg span:nth-last-child(2){background:#f5c400;color:#111}.dg em{font:700 14px 'IBM Plex Mono',monospace;color:#8d9299;margin-left:8px;font-style:normal}
+  .gg{display:grid;grid-template-columns:270px 1fr;gap:14px;padding:14px 22px!important;border-top:1px solid #2e3238}.gga{position:relative;text-align:center}.ggv{margin-top:-4px}.ggv b{font:800 40px 'IBM Plex Mono',monospace;color:#f5c400}.ggv span{display:block;font:600 11px 'IBM Plex Mono',monospace;color:#bdbdbd}
+  .gst{display:grid;grid-template-columns:1fr 1fr;gap:8px}.gs{background:#202328;border-left:4px solid #f5c400;padding:9px 12px;border-radius:4px}.gs b{display:block;font:800 22px 'IBM Plex Mono',monospace;color:#fff;margin-top:2px}.gs em{font:500 10.5px Barlow,sans-serif;color:#8d9299;font-style:normal}
+  .gc{padding:14px 22px!important;border-top:1px solid #2e3238}.gc h2{font:800 17px 'Barlow Condensed',Barlow,sans-serif;letter-spacing:.06em;margin:0 0 10px;display:flex;align-items:center;gap:10px}.gc h2 span{background:#f5c400;color:#111;font:800 12px 'IBM Plex Mono',monospace;padding:3px 6px;border-radius:3px}
+  .gm{color:#8d9299;font-size:12.5px;margin:0}
+  .gl{background:#202328;border-radius:6px;padding:9px 12px;margin-bottom:7px}.glt{display:flex;justify-content:space-between}.glt em{font:800 11px 'IBM Plex Mono',monospace;font-style:normal;color:#4cc283}.gl.breve .glt em{color:#f5c400}.gl.venc .glt em{color:#ff5a1f}.glb{height:7px;background:#2e3238;border-radius:4px;overflow:hidden;margin:6px 0 4px}.glb i{display:block;height:100%;background:#4cc283}.gl.breve .glb i{background:#f5c400}.gl.venc .glb i{background:#ff5a1f}.gl small{color:#8d9299;font-size:11px}
+  .gsv{list-style:none;margin:0;padding:0}.gsv li{display:grid;grid-template-columns:78px 92px 1fr;gap:4px 10px;padding:7px 0;border-bottom:1px dashed #2e3238;font-size:12.5px}.gsv small{grid-column:3;color:#8d9299}.gd,.gk{font:600 11px 'IBM Plex Mono',monospace;color:#8d9299}.gk{color:#f5c400}
+  .gt{width:100%;border-collapse:collapse;font:500 11.5px 'IBM Plex Mono',monospace}.gt th{text-align:left;color:#8d9299;font-size:10px;letter-spacing:.08em;border-bottom:1.5px solid #f5c400;padding:5px 4px}.gt td{border-bottom:1px solid #2e3238;padding:5px 4px}.gt td.hl{color:#f5c400;font-weight:700}
+  .gf{padding:10px 0 0!important}.gf p{text-align:center;font:600 10px 'IBM Plex Mono',monospace;letter-spacing:.15em;color:#8d9299;margin:8px 0 4px}`;
+
   function carregaScript(src) { return new Promise((ok, err) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = err; document.head.appendChild(s); }); }
   async function gerarPDF(b) {
     const er = document.getElementById('vh-erro'); b.disabled = true; const tx = b.textContent; b.textContent = 'Gerando…'; let box = null;
     try {
       if (!window.html2canvas) await carregaScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
       if (!(window.jspdf && window.jspdf.jsPDF)) await carregaScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
-      const R = dadosRel();
-      box = document.createElement('div'); box.style.cssText = 'position:absolute;left:0;top:0;z-index:-1;background:#fff';
-      box.innerHTML = `<style>${REL_CSS}</style>` + htmlRel(R); document.body.appendChild(box);
-      if (document.fonts) await document.fonts.ready;
+      const gar = relMod === 'garagem', R = gar ? dadosDes() : dadosRel(), fundo = gar ? '#16181b' : '#ffffff';
+      box = document.createElement('div'); box.style.cssText = 'position:absolute;left:0;top:0;z-index:-1;background:' + fundo;
+      box.innerHTML = `<style>${gar ? DES_CSS : REL_CSS}</style>` + (gar ? htmlDes(R) : htmlRel(R)); document.body.appendChild(box);
+      if (gar && !document.getElementById('gar-fonts')) { const lk = document.createElement('link'); lk.id = 'gar-fonts'; lk.rel = 'stylesheet'; lk.href = 'https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Barlow:wght@500;600&family=IBM+Plex+Mono:wght@500;600;700;800&display=swap'; document.head.appendChild(lk); await new Promise((ok) => { lk.onload = ok; lk.onerror = ok; setTimeout(ok, 4000); }); }
+      if (document.fonts) { try { await Promise.all(['800 20px "Barlow Condensed"', '700 20px "IBM Plex Mono"', '500 14px Barlow'].map((f) => document.fonts.load(f))); } catch (_) {} await document.fonts.ready; }
       const el = box.querySelector('#rel'), blocos = [];
       [...el.children].forEach((s) => { if (s.classList.contains('rc') && s.querySelector('table') && s.offsetHeight > 700) { const t = s.querySelector('table'); blocos.push({ el: s, parcial: true }); } else blocos.push({ el: s }); });
       const { jsPDF } = window.jspdf, pdf = new jsPDF({ unit: 'mm', format: 'a4' }), M = 12, PW = 186, PH = 297 - 24 - 6; let y = M, pg = 1;
-      const rod = () => { pdf.setFontSize(7.5); pdf.setTextColor(130); pdf.text(R.v.nome + ' · relatório do veículo · página ' + pg, 105, 291, { align: 'center' }); };
+      const pinta = () => { if (gar) { pdf.setFillColor(22, 24, 27); pdf.rect(0, 0, 210, 297, 'F'); } };
+      const rod = () => { pdf.setFontSize(7.5); pdf.setTextColor(gar ? 141 : 130); pdf.text(R.v.nome + (gar ? ' · desempenho' : ' · relatório do veículo') + ' · página ' + pg, 105, 291, { align: 'center' }); };
+      pinta();
       for (const bl of blocos) {
-        const cv = await window.html2canvas(bl.el, { scale: 2, backgroundColor: '#ffffff', logging: false, scrollY: -window.scrollY });
+        const cv = await window.html2canvas(bl.el, { scale: 2, backgroundColor: fundo, logging: false, scrollY: -window.scrollY });
         const h = cv.height * PW / cv.width;
-        if (h <= PH) { if (y > M && y + h > M + PH) { rod(); pdf.addPage(); pg++; y = M; } pdf.addImage(cv.toDataURL('image/jpeg', 0.9), 'JPEG', M, y, PW, h); y += h + 3; continue; }
+        if (h <= PH) { if (y > M && y + h > M + PH) { rod(); pdf.addPage(); pg++; pinta(); y = M; } pdf.addImage(cv.toDataURL('image/jpeg', 0.9), 'JPEG', M, y, PW, h); y += h + 3; continue; }
         const pxmm = cv.width / PW; let feito = 0;
-        while (feito < cv.height) { if (M + PH - y < 30) { rod(); pdf.addPage(); pg++; y = M; } const sl = Math.min(cv.height - feito, Math.floor((M + PH - y) * pxmm)); const c2 = document.createElement('canvas'); c2.width = cv.width; c2.height = sl; c2.getContext('2d').drawImage(cv, 0, feito, cv.width, sl, 0, 0, cv.width, sl); pdf.addImage(c2.toDataURL('image/jpeg', 0.9), 'JPEG', M, y, PW, sl / pxmm); feito += sl; y += sl / pxmm + 3; }
+        while (feito < cv.height) { if (M + PH - y < 30) { rod(); pdf.addPage(); pg++; pinta(); y = M; } const sl = Math.min(cv.height - feito, Math.floor((M + PH - y) * pxmm)); const c2 = document.createElement('canvas'); c2.width = cv.width; c2.height = sl; c2.getContext('2d').drawImage(cv, 0, feito, cv.width, sl, 0, 0, cv.width, sl); pdf.addImage(c2.toDataURL('image/jpeg', 0.9), 'JPEG', M, y, PW, sl / pxmm); feito += sl; y += sl / pxmm + 3; }
       }
       rod();
-      const nome = 'Relatorio_' + (R.v.placa || R.v.nome).replace(/[^\w-]+/g, '_') + '_' + hoje() + '.pdf';
+      const nome = (gar ? 'Desempenho_' : 'Relatorio_') + (R.v.placa || R.v.nome).replace(/[^\w-]+/g, '_') + '_' + hoje() + '.pdf';
       entregar(new Blob([pdf.output('arraybuffer')], { type: 'application/pdf' }), nome, 'Relatório do ' + R.v.nome);
     } catch (e) { console.error(e); if (er) er.textContent = 'Não consegui gerar o PDF. Verifique a internet e tente de novo.'; }
     finally { if (box) box.remove(); b.disabled = false; b.textContent = tx; }
@@ -353,9 +436,10 @@
   function gerarCSV() {
     const R = dadosRel(), c = consumo(), q = (x) => { const s = x == null ? '' : String(x); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
     const n2 = (x) => (x == null || x === '' || !isFinite(x) ? '' : String(Math.round(Number(x) * 100) / 100).replace('.', ','));
-    const lin = [['Data', 'Tipo', 'Km', 'Item', 'Combustível', 'Litros', 'Preço/L', 'Valor', 'km/L', 'Tanque cheio', 'Local/Posto', 'Observação'].join(';')];
-    R.L.forEach((r) => { const d = D(r); lin.push([br(r.data), TIPO[r.tipo][1], r.km ?? '', r.tipo === 'servico' ? (d.servico === 'Outro' ? d.desc : d.servico) : r.tipo === 'despesa' ? d.despesa : 'Abastecimento', d.comb || '', n2(d.litros), n2(d.preco), n2(r.valor), c[r.id] ? n2(c[r.id].kml) : '', r.tipo === 'abast' ? (d.cheio === false ? 'não' : 'sim') : '', d.local || d.posto || '', d.obs || (r.tipo === 'servico' && d.servico !== 'Outro' ? d.desc : '') || ''].map(q).join(';')); });
-    entregar(new Blob(['﻿' + lin.join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'Registros_' + (R.v.placa || R.v.nome).replace(/[^\w-]+/g, '_') + '_' + hoje() + '.csv', 'Registros do ' + R.v.nome);
+    const sv = relMod !== 'garagem';
+    const lin = [['Data', 'Tipo', 'Km', 'Item', 'Combustível', 'Litros'].concat(sv ? ['Preço/L', 'Valor'] : [], ['km/L', 'Tanque cheio', 'Local/Posto', 'Observação']).join(';')];
+    R.L.forEach((r) => { const d = D(r); if (!sv && r.tipo === 'despesa') return; lin.push([br(r.data), TIPO[r.tipo][1], r.km ?? '', r.tipo === 'servico' ? (d.servico === 'Outro' ? d.desc : d.servico) : r.tipo === 'despesa' ? d.despesa : 'Abastecimento', d.comb || '', n2(d.litros)].concat(sv ? [n2(d.preco), n2(r.valor)] : [], [c[r.id] ? n2(c[r.id].kml) : '', r.tipo === 'abast' ? (d.cheio === false ? 'não' : 'sim') : '', d.local || d.posto || '', d.obs || (r.tipo === 'servico' && d.servico !== 'Outro' ? d.desc : '') || '']).map(q).join(';')); });
+    entregar(new Blob(['﻿' + lin.join('\r\n')], { type: 'text/csv;charset=utf-8' }), (sv ? 'Registros_' : 'Desempenho_') + (R.v.placa || R.v.nome).replace(/[^\w-]+/g, '_') + '_' + hoje() + '.csv', 'Registros do ' + R.v.nome);
   }
 
   async function onClick(e) {
@@ -367,6 +451,7 @@
     if ('vedit' in ds) return formCarro(carro());
     if ('vrel' in ds) return telaRel();
     if (ds.vrelp) { relPer = ds.vrelp; return telaRel(); }
+    if (ds.vrelm) { relMod = ds.vrelm; return telaRel(); }
     if ('vrelpdf' in ds) return gerarPDF(b);
     if ('vrelcsv' in ds) return gerarCSV();
     if (ds.vform) return formReg(ds.vform, null);
