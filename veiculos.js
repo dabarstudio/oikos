@@ -70,7 +70,7 @@
     const sub = [v.modelo, v.ano, v.placa].filter(Boolean).join(' · ');
     let h = `<h1 class="vh-h">Carros</h1>
       <div class="vh-chips">${carros.map((c) => `<button type="button" class="vh-chip${c.id === v.id ? ' on' : ''}" data-vsel="${c.id}">${c.emoji || '🚗'} ${esc(c.nome)}</button>`).join('')}<button type="button" class="vh-chip vh-plus" data-vnovo aria-label="Adicionar veículo">＋</button></div>
-      <div class="vh-carro"><span class="vh-em">${v.emoji || '🚗'}</span><span class="vh-cn"><b>${esc(v.nome)}</b><small>${esc(sub) || 'Toque em ✏️ para completar os dados'}</small></span><button type="button" class="vh-ed" data-vedit aria-label="Editar veículo">✏️</button></div>
+      <div class="vh-carro"><span class="vh-em">${v.emoji || '🚗'}</span><span class="vh-cn"><b>${esc(v.nome)}</b><small>${esc(sub) || 'Toque em ✏️ para completar os dados'}</small></span><button type="button" class="vh-ed" data-vrel aria-label="Relatório do veículo">📄</button><button type="button" class="vh-ed" data-vedit aria-label="Editar veículo">✏️</button></div>
       <div class="vh-acts"><button type="button" data-vform="abast"><span>⛽</span>Abastecer</button><button type="button" data-vform="servico"><span>🔧</span>Serviço</button><button type="button" data-vform="despesa"><span>🧾</span>Despesa</button></div>
       <div class="vh-stats">
         <div><b>${R.od ? nf(R.od.max, 0) : '—'}</b><span>km no painel</span></div>
@@ -234,6 +234,130 @@
   }
 
   // ---------- ações ----------
+
+  // ---------- relatório do veículo (PDF e planilha) ----------
+  let relPer = '12m';
+  const PER = [['30d', 'Últimos 30 dias'], ['12m', 'Últimos 12 meses'], ['ano', 'Este ano'], ['tudo', 'Todo o histórico']];
+  function periodo(k) {
+    const d = new Date(hoje() + 'T12:00:00'); let ini = null;
+    if (k === '30d') { d.setDate(d.getDate() - 30); ini = d.toISOString().slice(0, 10); }
+    else if (k === '12m') { d.setFullYear(d.getFullYear() - 1); ini = d.toISOString().slice(0, 10); }
+    else if (k === 'ano') ini = hoje().slice(0, 4) + '-01-01';
+    return { ini, fim: hoje(), nome: (PER.find((p) => p[0] === k) || PER[1])[1] };
+  }
+  function telaRel() {
+    abrir(`<div class="vh-grab"></div><p class="vh-q">📄 Relatório do ${esc(carro().nome)}</p>
+      <p class="vh-l">Período</p><div class="vh-pick vh-per">${PER.map(([k, n]) => `<button type="button" data-vrelp="${k}" class="${relPer === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <p class="vh-s">O PDF traz resumo, gráficos de gastos e consumo, lembretes e todos os registros. A planilha abre no Excel ou no Google Planilhas.</p>
+      <p class="vh-erro" id="vh-erro"></p>
+      <button type="button" class="vh-btn" data-vrelpdf>📄 Gerar PDF</button>
+      <button type="button" class="vh-btn sec" data-vrelcsv>📊 Baixar planilha (CSV)</button>
+      <button type="button" class="vh-btn sec" data-vfechar>Cancelar</button>`);
+  }
+  function dadosRel() {
+    const v = carro(), P = periodo(relPer), dentro = (r) => (!P.ini || r.data >= P.ini) && r.data <= P.fim;
+    const c = consumo(), L = regs.filter((r) => r.tipo !== 'compra' && dentro(r)).sort((a, b) => String(a.data).localeCompare(b.data) || (a.km || 0) - (b.km || 0));
+    const ab = L.filter((r) => r.tipo === 'abast'), sv = L.filter((r) => r.tipo === 'servico'), dp = L.filter((r) => r.tipo === 'despesa');
+    const soma = (l) => l.reduce((s, r) => s + (Number(r.valor) || 0), 0);
+    const tanques = ab.filter((r) => c[r.id]).map((r) => ({ r, ...c[r.id] }));
+    const kmT = tanques.reduce((s, x) => s + x.km, 0), ltT = tanques.reduce((s, x) => s + x.lit, 0);
+    const ks = L.filter((r) => r.km != null).map((r) => r.km), rod = ks.length > 1 ? Math.max(...ks) - Math.min(...ks) : 0;
+    const litros = ab.reduce((s, r) => s + (Number(D(r).litros) || 0), 0);
+    const g = { abast: soma(ab), servico: soma(sv), despesa: soma(dp) }; g.tot = g.abast + g.servico + g.despesa;
+    const meses = {}; L.forEach((r) => { const m = String(r.data).slice(0, 7); (meses[m] = meses[m] || { abast: 0, servico: 0, despesa: 0 })[r.tipo] += Number(r.valor) || 0; });
+    return { v, P, L, ab, sv, dp, g, tanques, media: ltT ? kmT / ltT : null, rod, litros, precoMed: litros ? g.abast / litros : null, meses, lem: lembretes(), od: odometro() };
+  }
+  const MESN = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  function svgMeses(M) {
+    const ks = Object.keys(M).sort().slice(-12); if (!ks.length) return '';
+    const W = 680, H = 210, b = 170, top = 20, max = Math.max(...ks.map((k) => M[k].abast + M[k].servico + M[k].despesa)) || 1;
+    const bw = Math.min(42, (W - 40) / ks.length - 10), gap = ks.length > 1 ? (W - 40 - ks.length * bw) / (ks.length - 1) : 0;
+    let o = `<line x1="10" x2="${W - 10}" y1="${b}" y2="${b}" stroke="#d5dce2"/>`;
+    ks.forEach((k, i) => { const x = 20 + i * (bw + gap); let y = b; const t = M[k].abast + M[k].servico + M[k].despesa;
+      [['abast', '#1b7a4e'], ['servico', '#3d6fa8'], ['despesa', '#c2702f']].forEach(([t2, cor]) => { const h = M[k][t2] / max * (b - top); if (h > 0) { y -= h; o += `<rect x="${x}" y="${y}" width="${bw}" height="${h}" fill="${cor}"/>`; } });
+      o += `<text x="${x + bw / 2}" y="${y - 5}" text-anchor="middle" font-size="10" font-weight="700" fill="#1d2a22">${t >= 1000 ? (t / 1000).toFixed(1).replace('.', ',') + 'k' : Math.round(t)}</text><text x="${x + bw / 2}" y="${b + 15}" text-anchor="middle" font-size="10" fill="#5b6874">${MESN[+k.slice(5) - 1]}/${k.slice(2, 4)}</text>`; });
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%">${o}</svg>`;
+  }
+  function svgKml(T) {
+    if (T.length < 2) return '';
+    const W = 680, H = 190, l = 40, r = 20, top = 20, b = 160, v = T.map((t) => t.kml), mn = Math.floor(Math.min(...v) - 1), mx = Math.ceil(Math.max(...v) + 1);
+    const x = (i) => l + i * (W - l - r) / (T.length - 1), y = (k) => b - (k - mn) / (mx - mn) * (b - top);
+    let o = ''; for (let k = mn; k <= mx; k += Math.max(1, Math.round((mx - mn) / 4))) o += `<line x1="${l}" x2="${W - r}" y1="${y(k)}" y2="${y(k)}" stroke="#eef1f3"/><text x="${l - 6}" y="${y(k) + 3}" text-anchor="end" font-size="10" fill="#5b6874">${k}</text>`;
+    o += `<polyline fill="none" stroke="#1b7a4e" stroke-width="2.5" points="${T.map((t, i) => x(i) + ',' + y(t.kml)).join(' ')}"/>`;
+    T.forEach((t, i) => { o += `<circle cx="${x(i)}" cy="${y(t.kml)}" r="4" fill="#1b7a4e"/>`; if (T.length <= 14 || i % 2 === 0) o += `<text x="${x(i)}" y="${b + 15}" text-anchor="middle" font-size="9.5" fill="#5b6874">${br(t.r.data).slice(0, 5)}</text>`; });
+    o += `<text x="${x(T.length - 1)}" y="${y(T[T.length - 1].kml) - 9}" text-anchor="middle" font-size="11" font-weight="700" fill="#1d2a22">${nf(T[T.length - 1].kml, 1)}</text>`;
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%">${o}</svg>`;
+  }
+  function htmlRel(R) {
+    const v = R.v, sub = [v.modelo, v.ano, v.placa, v.combustivel].filter(Boolean).join(' · ');
+    const kpi = (n, l) => `<div class="rk"><b>${n}</b><span>${l}</span></div>`;
+    const tab = (cab, linhas) => linhas.length ? `<table class="rt"><thead><tr>${cab.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${linhas.join('')}</tbody></table>` : '<p class="rm">Nenhum registro no período.</p>';
+    const c = consumo();
+    const linA = R.ab.slice().reverse().map((r) => { const d = D(r); return `<tr><td>${br(r.data)}</td><td class="n">${r.km != null ? nf(r.km, 0) : '—'}</td><td>${esc(d.comb || '')}${d.cheio === false ? ' <i>(parcial)</i>' : ''}</td><td class="n">${nf(d.litros, 2)}</td><td class="n">${d.preco ? brl(d.preco) : '—'}</td><td class="n">${brl(r.valor)}</td><td class="n">${c[r.id] ? nf(c[r.id].kml, 1) : '—'}</td></tr>`; });
+    const linS = R.sv.slice().reverse().map((r) => { const d = D(r); return `<tr><td>${br(r.data)}</td><td class="n">${r.km != null ? nf(r.km, 0) : '—'}</td><td>${esc(d.servico === 'Outro' ? d.desc : d.servico)}${d.desc && d.servico !== 'Outro' ? '<small>' + esc(d.desc) + '</small>' : ''}</td><td>${esc(d.local || '')}</td><td class="n">${brl(r.valor)}</td></tr>`; });
+    const linD = R.dp.slice().reverse().map((r) => { const d = D(r); return `<tr><td>${br(r.data)}</td><td>${esc(d.despesa || '')}</td><td>${esc(d.obs || '')}</td><td class="n">${brl(r.valor)}</td></tr>`; });
+    const p = (x) => (R.g.tot ? (x / R.g.tot * 100).toFixed(1) : 0) + '%';
+    return `<div id="rel" class="rel">
+      <section class="rh"><div class="rem">${v.emoji || '🚗'}</div><div><small>Relatório do veículo · ${esc(R.P.nome)}${R.P.ini ? ' (' + br(R.P.ini) + ' a ' + br(R.P.fim) + ')' : ''}</small><h1>${esc(v.nome)}</h1><p>${esc(sub)}</p></div><div class="rlogo">Denário<small>gerado em ${br(hoje())}</small></div></section>
+      <section class="rks">${kpi(R.od ? nf(R.od.max, 0) : '—', 'km no painel')}${kpi(R.rod ? nf(R.rod, 0) : '—', 'km rodados no período')}${kpi(nf(R.media, 1), 'km/L médio')}${kpi(brl(R.g.tot), 'gasto total')}${kpi(R.rod && R.g.tot ? brl(R.g.tot / R.rod) : '—', 'custo por km')}${kpi(R.precoMed ? brl(R.precoMed) : '—', 'preço médio/L')}</section>
+      <section class="rc"><h2>💰 Para onde foi o dinheiro</h2>
+        <div class="rbar"><i style="width:${p(R.g.abast)};background:#1b7a4e"></i><i style="width:${p(R.g.servico)};background:#3d6fa8"></i><i style="width:${p(R.g.despesa)};background:#c2702f"></i></div>
+        <div class="rleg"><span><i style="background:#1b7a4e"></i>Combustível <b>${brl(R.g.abast)}</b></span><span><i style="background:#3d6fa8"></i>Serviços <b>${brl(R.g.servico)}</b></span><span><i style="background:#c2702f"></i>Despesas <b>${brl(R.g.despesa)}</b></span></div>
+        ${Object.keys(R.meses).length ? '<h3>Gasto por mês (R$)</h3>' + svgMeses(R.meses) : ''}</section>
+      ${R.tanques.length >= 2 ? `<section class="rc"><h2>⛽ Consumo por tanque (km/L)</h2>${svgKml(R.tanques)}<p class="rm">Calculado entre tanques cheios: ${nf(R.litros, 1)} L abastecidos no período.</p></section>` : ''}
+      <section class="rc"><h2>🔔 Manutenções programadas</h2>${R.lem.length ? R.lem.map((l) => `<div class="rl ${l.st}"><b>${esc(D(l.r).servico === 'Outro' ? D(l.r).desc : D(l.r).servico)}</b><span>${l.tx}</span><em>${l.st === 'venc' ? 'Vencido' : l.st === 'breve' ? 'Em breve' : 'Ok'}</em></div>`).join('') : '<p class="rm">Nenhuma manutenção com data ou km programado.</p>'}</section>
+      <section class="rc"><h2>⛽ Abastecimentos (${R.ab.length})</h2>${tab(['Data', 'km', 'Combustível', 'Litros', 'R$/L', 'Total', 'km/L'], linA)}</section>
+      <section class="rc"><h2>🔧 Serviços (${R.sv.length})</h2>${tab(['Data', 'km', 'Serviço', 'Onde', 'Valor'], linS)}</section>
+      <section class="rc"><h2>🧾 Despesas (${R.dp.length})</h2>${tab(['Data', 'Tipo', 'Observação', 'Valor'], linD)}</section>
+      <p class="rfoot">Denário · finanças à luz da Bíblia</p></div>`;
+  }
+  const REL_CSS = `.rel{width:740px;background:#fff;color:#1d2a22;font-family:Nunito,system-ui,sans-serif;padding:0 4px}.rel section{margin:0 0 14px}
+  .rh{display:grid;grid-template-columns:64px 1fr auto;gap:14px;align-items:center;background:#0e4d33;color:#fff;border-radius:16px;padding:18px 20px}.rem{font-size:44px;text-align:center}.rh small{opacity:.8;font-size:12px}.rh h1{font-family:Fredoka,Nunito,sans-serif;font-size:30px;margin:2px 0}.rh p{margin:0;opacity:.85;font-size:13px}.rlogo{font-family:Fredoka,sans-serif;font-weight:700;color:#f2b83a;font-size:18px;text-align:right}.rlogo small{display:block;color:#fff;opacity:.7;font:400 11px Nunito,sans-serif}
+  .rks{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.rk{background:#f3f7f4;border-radius:12px;padding:12px 14px}.rk b{display:block;font-size:20px;font-family:Fredoka,Nunito,sans-serif}.rk span{font-size:11.5px;color:#5b6874}
+  .rc{border:1px solid #e3e9e5;border-radius:14px;padding:14px 16px}.rc h2{font-family:Fredoka,Nunito,sans-serif;font-size:17px;margin:0 0 10px;color:#0e4d33}.rc h3{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#5b6874;margin:14px 0 4px}
+  .rbar{display:flex;height:14px;border-radius:9px;overflow:hidden;background:#eef1f3}.rleg{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:8px;font-size:12.5px}.rleg i,.rleg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
+  .rt{width:100%;border-collapse:collapse;font-size:11.5px}.rt th{text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:#5b6874;border-bottom:1.5px solid #d5dce2;padding:5px 4px}.rt td{border-bottom:1px solid #eef1f3;padding:5px 4px;vertical-align:top}.rt td.n{text-align:right;white-space:nowrap}.rt small{display:block;color:#5b6874}.rt i{color:#a66300;font-style:normal}
+  .rm{font-size:12px;color:#5b6874;margin:6px 0 0}.rl{display:grid;grid-template-columns:1fr auto auto;gap:10px;padding:7px 10px;border-radius:9px;margin-bottom:5px;font-size:12.5px;background:#f3f7f4}.rl span{color:#5b6874}.rl em{font-style:normal;font-weight:800}.rl.venc{background:#fde5e2}.rl.venc em{color:#b42318}.rl.breve{background:#fff1d6}.rl.breve em{color:#a66300}.rl.ok em{color:#1d7a45}.rfoot{text-align:center;font-size:11px;color:#8a96a1}`;
+  function carregaScript(src) { return new Promise((ok, err) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = err; document.head.appendChild(s); }); }
+  async function gerarPDF(b) {
+    const er = document.getElementById('vh-erro'); b.disabled = true; const tx = b.textContent; b.textContent = 'Gerando…'; let box = null;
+    try {
+      if (!window.html2canvas) await carregaScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
+      if (!(window.jspdf && window.jspdf.jsPDF)) await carregaScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+      const R = dadosRel();
+      box = document.createElement('div'); box.style.cssText = 'position:absolute;left:0;top:0;z-index:-1;background:#fff';
+      box.innerHTML = `<style>${REL_CSS}</style>` + htmlRel(R); document.body.appendChild(box);
+      if (document.fonts) await document.fonts.ready;
+      const el = box.querySelector('#rel'), blocos = [];
+      [...el.children].forEach((s) => { if (s.classList.contains('rc') && s.querySelector('table') && s.offsetHeight > 700) { const t = s.querySelector('table'); blocos.push({ el: s, parcial: true }); } else blocos.push({ el: s }); });
+      const { jsPDF } = window.jspdf, pdf = new jsPDF({ unit: 'mm', format: 'a4' }), M = 12, PW = 186, PH = 297 - 24 - 6; let y = M, pg = 1;
+      const rod = () => { pdf.setFontSize(7.5); pdf.setTextColor(130); pdf.text(R.v.nome + ' · relatório do veículo · página ' + pg, 105, 291, { align: 'center' }); };
+      for (const bl of blocos) {
+        const cv = await window.html2canvas(bl.el, { scale: 2, backgroundColor: '#ffffff', logging: false, scrollY: -window.scrollY });
+        const h = cv.height * PW / cv.width;
+        if (h <= PH) { if (y > M && y + h > M + PH) { rod(); pdf.addPage(); pg++; y = M; } pdf.addImage(cv.toDataURL('image/jpeg', 0.9), 'JPEG', M, y, PW, h); y += h + 3; continue; }
+        const pxmm = cv.width / PW; let feito = 0;
+        while (feito < cv.height) { if (M + PH - y < 30) { rod(); pdf.addPage(); pg++; y = M; } const sl = Math.min(cv.height - feito, Math.floor((M + PH - y) * pxmm)); const c2 = document.createElement('canvas'); c2.width = cv.width; c2.height = sl; c2.getContext('2d').drawImage(cv, 0, feito, cv.width, sl, 0, 0, cv.width, sl); pdf.addImage(c2.toDataURL('image/jpeg', 0.9), 'JPEG', M, y, PW, sl / pxmm); feito += sl; y += sl / pxmm + 3; }
+      }
+      rod();
+      const nome = 'Relatorio_' + (R.v.placa || R.v.nome).replace(/[^\w-]+/g, '_') + '_' + hoje() + '.pdf';
+      entregar(new Blob([pdf.output('arraybuffer')], { type: 'application/pdf' }), nome, 'Relatório do ' + R.v.nome);
+    } catch (e) { console.error(e); if (er) er.textContent = 'Não consegui gerar o PDF. Verifique a internet e tente de novo.'; }
+    finally { if (box) box.remove(); b.disabled = false; b.textContent = tx; }
+  }
+  async function entregar(blob, nome, titulo) {
+    const file = new File([blob], nome, { type: blob.type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: titulo }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000);
+  }
+  function gerarCSV() {
+    const R = dadosRel(), c = consumo(), q = (x) => { const s = x == null ? '' : String(x); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    const n2 = (x) => (x == null || x === '' || !isFinite(x) ? '' : String(Math.round(Number(x) * 100) / 100).replace('.', ','));
+    const lin = [['Data', 'Tipo', 'Km', 'Item', 'Combustível', 'Litros', 'Preço/L', 'Valor', 'km/L', 'Tanque cheio', 'Local/Posto', 'Observação'].join(';')];
+    R.L.forEach((r) => { const d = D(r); lin.push([br(r.data), TIPO[r.tipo][1], r.km ?? '', r.tipo === 'servico' ? (d.servico === 'Outro' ? d.desc : d.servico) : r.tipo === 'despesa' ? d.despesa : 'Abastecimento', d.comb || '', n2(d.litros), n2(d.preco), n2(r.valor), c[r.id] ? n2(c[r.id].kml) : '', r.tipo === 'abast' ? (d.cheio === false ? 'não' : 'sim') : '', d.local || d.posto || '', d.obs || (r.tipo === 'servico' && d.servico !== 'Outro' ? d.desc : '') || ''].map(q).join(';')); });
+    entregar(new Blob(['﻿' + lin.join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'Registros_' + (R.v.placa || R.v.nome).replace(/[^\w-]+/g, '_') + '_' + hoje() + '.csv', 'Registros do ' + R.v.nome);
+  }
+
   async function onClick(e) {
     if (e.target.classList.contains('vh-scrim')) return fechar();
     const b = e.target.closest('button'); if (!b) return;
@@ -241,6 +365,10 @@
     if (ds.vsel) { atual = ds.vsel; aba = 'hist'; return recarregarRegs(); }
     if ('vnovo' in ds) return formCarro(null);
     if ('vedit' in ds) return formCarro(carro());
+    if ('vrel' in ds) return telaRel();
+    if (ds.vrelp) { relPer = ds.vrelp; return telaRel(); }
+    if ('vrelpdf' in ds) return gerarPDF(b);
+    if ('vrelcsv' in ds) return gerarCSV();
     if (ds.vform) return formReg(ds.vform, null);
     if (ds.vaba) { aba = ds.vaba; return render(); }
     if (ds.vfil) { filtro = ds.vfil; return render(); }
