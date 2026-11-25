@@ -208,7 +208,7 @@
       if (f.id) return fechar();
       const R = resumo(), k = R.c[(regs.find((x) => x.tipo === 'abast' && x.km === r.km && x.data === r.data) || {}).id];
       abrir(`<div class="vh-big">${f.tipo === 'abast' ? '⛽' : '👍'}</div><p class="vh-q vh-c">Anotado!</p><p class="vh-s">${k ? 'Esse tanque fez <b>' + nf(k.kml, 1) + ' km/L</b>.' : f.tipo === 'abast' && r.dados.cheio ? 'O consumo aparece a partir do próximo tanque cheio.' : ''}${lanc ? ' Também entrou no orçamento.' : ''}</p><button type="button" class="vh-btn" data-vfechar>Pronto</button>`);
-    } catch (e) { console.error(e); b.disabled = false; b.textContent = 'Não salvou. Tentar de novo'; }
+    } catch (e) { console.error(e); b.disabled = false; b.textContent = 'Não salvou. Tentar de novo'; er.textContent = window.OIKOS_MOTIVO ? window.OIKOS_MOTIVO(e) : ''; }
   }
   function detalhe(r) {
     const d = D(r), c = consumo()[r.id];
@@ -261,7 +261,7 @@
       if (!nome) { document.getElementById('vh-erro').textContent = 'Dê um apelido para o veículo.'; return; }
       b.disabled = true;
       try { const c = await window.APP.veiculos.salvarVeiculo({ id: f.carro && f.carro.id, nome, modelo: g('vh-mod'), ano: g('vh-ano'), placa: g('vh-placa').toUpperCase(), combustivel: document.getElementById('vh-vcomb').value, emoji: f.emoji }); atual = c.id; fechar(); await recarregar(); }
-      catch (err) { console.error(err); b.disabled = false; b.textContent = 'Não salvou. Tentar de novo'; }
+      catch (err) { console.error(err); b.disabled = false; b.textContent = 'Não salvou. Tentar de novo'; const ev = document.getElementById('vh-erro'); if (ev) ev.textContent = window.OIKOS_MOTIVO ? window.OIKOS_MOTIVO(err) : ''; }
       return;
     }
     if ('vapagarc' in ds) { if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Tem certeza? Toque de novo'; return; } try { await window.APP.veiculos.apagarVeiculo(f.carro.id); } catch (err) { console.error(err); } atual = null; fechar(); return recarregar(); }

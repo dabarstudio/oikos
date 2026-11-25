@@ -207,7 +207,29 @@
     }
   }
 
-  window.APP = {
+  
+// Escrita na nuvem resistente: se a sessão expirou (app aberto há muito tempo no celular), renova e tenta de novo;
+// se a rede caiu no meio, tenta mais uma vez antes de desistir.
+async function comSessao(fn) {
+  let r;
+  try { r = await fn(); } catch (e) { r = { error: e }; }
+  const msg = String((r.error && (r.error.message || r.error.code)) || '');
+  if (r.error && /jwt|token|expired|401|PGRST301|fetch|network|Failed|Load failed/i.test(msg)) {
+    try { if (/jwt|token|expired|401|PGRST301/i.test(msg)) await sb.auth.refreshSession(); } catch (_) { /* segue */ }
+    await new Promise((ok) => setTimeout(ok, 800));
+    try { r = await fn(); } catch (e) { r = { error: e }; }
+  }
+  return r;
+}
+window.OIKOS_MOTIVO = (e) => {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'Sem internet agora. Tente quando o sinal melhorar.';
+  const m = String((e && (e.message || e.details || e.code)) || '');
+  if (/fetch|network|Failed|Load failed|timeout/i.test(m)) return 'A internet caiu no meio. Tente de novo com sinal melhor.';
+  if (/jwt|token|expired|401/i.test(m)) return 'Sua sessão expirou. Feche e abra o app de novo.';
+  if (/row-level security|permission|42501/i.test(m)) return 'Sem permissão para salvar nesta família.';
+  return m ? 'Motivo: ' + m.slice(0, 120) : '';
+};
+window.APP = {
     async enviarNota(blob, qr, extra) {
       extra = extra || {};
       const chave = qr ? ((qr.match(/\d{44}/) || [])[0] || null) : null;
@@ -418,7 +440,7 @@
       async salvarVeiculo(v) {
         const row = { nome: v.nome, modelo: v.modelo || null, ano: v.ano || null, placa: v.placa || null, combustivel: v.combustivel || 'Flex', emoji: v.emoji || '🚗', ativo: v.ativo !== false };
         if (this._nuvem()) {
-          const r = v.id ? await sb.from('veiculos').update(row).eq('id', v.id).select('*').single() : await sb.from('veiculos').insert({ ...row, household_id: household.id }).select('*').single();
+          const r = await comSessao(() => (v.id ? sb.from('veiculos').update(row).eq('id', v.id).select('*').single() : sb.from('veiculos').insert({ ...row, household_id: household.id }).select('*').single()));
           if (r.error) throw r.error; return r.data;
         }
         const l = this._ls('carros'); let out;
@@ -440,15 +462,15 @@
       async salvarReg(r, gasto) {
         const row = { veiculo_id: r.veiculo_id, tipo: r.tipo, data: r.data, km: r.km ?? null, valor: r.valor ?? null, dados: r.dados || {} };
         if (this._nuvem()) {
-          if (r.id) { const { error } = await sb.from('veiculo_reg').update(row).eq('id', r.id); if (error) throw error; return; }
+          if (r.id) { const { error } = await comSessao(() => sb.from('veiculo_reg').update(row).eq('id', r.id)); if (error) throw error; return; }
           let gasto_id = null;
           if (gasto && row.valor) {
             const { data: u } = await sb.auth.getUser();
             const pes = minhaPessoa || (u && u.user && u.user.email.startsWith('jheniffer') ? 'jheniffer' : u && u.user ? u.user.email.split('@')[0] : null);
-            const g = await sb.from('gastos_app').insert({ household_id: household.id, data: row.data, valor: row.valor, envelope: gasto.envelope, descricao: gasto.descricao, forma: gasto.forma || 'pix', pessoa: pes }).select('id').single();
+            const g = await comSessao(() => sb.from('gastos_app').insert({ household_id: household.id, data: row.data, valor: row.valor, envelope: gasto.envelope, descricao: gasto.descricao, forma: gasto.forma || 'pix', pessoa: pes }).select('id').single());
             if (g.error) throw g.error; gasto_id = g.data.id;
           }
-          const { error } = await sb.from('veiculo_reg').insert({ ...row, household_id: household.id, gasto_id });
+          const { error } = await comSessao(() => sb.from('veiculo_reg').insert({ ...row, household_id: household.id, gasto_id }));
           if (error) { if (gasto_id) await sb.from('gastos_app').delete().eq('id', gasto_id); throw error; }
           if (gasto_id) document.dispatchEvent(new Event('oikos:recarregar-gastos'));
           return;
