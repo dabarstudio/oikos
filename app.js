@@ -51,6 +51,42 @@
   let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(emit, 150); });
 
   let limites = [];
+  // Correções de categoria feitas no app (tabela correcoes): aplicadas na hora sobre lançamentos, contas e resumo mensal.
+  let correcoes = [], bruto = null;
+  function aplicarCorrecoes(rows) {
+    if (!correcoes.length) return rows;
+    const get = (id) => rows.find((r) => r && r.id === id);
+    const L = get('lancamentos'), C = get('contas'), M = get('mensal'); if (!L || !C) return rows;
+    const lanc = L.data.map((x) => ({ ...x })), contas = C.data.map((x) => ({ ...x })), mensal = M ? M.data.map((x) => ({ ...x })) : [];
+    const porId = new Map(lanc.map((x) => [x.id, x]));
+    const destino = (conta, valor) => {
+      if (conta === 'TRANSFERÊNCIAS') return { mae: 'TRANSFERÊNCIAS', tipo: 'Transferência' };
+      const tipo = valor < 0 ? 'Saída' : 'Entrada';
+      const c = contas.find((r) => r.conta === conta && r.tipo === tipo) || contas.find((r) => r.conta === conta);
+      return { mae: c ? c.mae : conta === 'DESPESAS DA VITAL A REEMBOLSAR' ? 'EMPREENDIMENTOS' : conta, tipo };
+    };
+    const conta = (mes, tipo, mae, nome, delta) => {
+      if (!['Entrada', 'Saída'].includes(tipo) || mae === 'GASTOS A IDENTIFICAR') return;
+      for (const m of [mes, 'total']) {
+        let r = contas.find((x) => x.mes === m && x.tipo === tipo && x.conta === nome);
+        if (!r) { r = { mae, mes: m, tipo, conta: nome, valor: 0 }; contas.push(r); }
+        r.valor = Math.round((r.valor + delta) * 100) / 100;
+      }
+    };
+    const resumo = (mes, campo, delta) => { for (const m of [mes, 'total']) { const r = mensal.find((x) => x.mes === m); if (r && r[campo] != null) r[campo] = Math.round((r[campo] + delta) * 100) / 100; } };
+    for (const c of correcoes) {
+      const l = porId.get(c.lancamento_id); if (!l || l.conta === c.para_conta) continue;
+      const v = Math.abs(l.valor), de = { mae: l.mae, tipo: l.tipo, conta: l.conta }, para = destino(c.para_conta, l.valor);
+      conta(l.mes, de.tipo, de.mae, de.conta, -v); conta(l.mes, para.tipo, para.mae, c.para_conta, v);
+      if (de.tipo !== para.tipo) {
+        const campo = (t) => (t === 'Saída' ? 'saidas' : t === 'Entrada' ? 'entradas' : null);
+        if (campo(de.tipo)) resumo(l.mes, campo(de.tipo), -v); if (campo(para.tipo)) resumo(l.mes, campo(para.tipo), v);
+      }
+      if (de.mae === 'GASTOS A IDENTIFICAR') resumo(l.mes, 'a_identificar', -v); if (para.mae === 'GASTOS A IDENTIFICAR') resumo(l.mes, 'a_identificar', v);
+      Object.assign(l, { conta: c.para_conta, mae: para.mae, tipo: para.tipo, corrigido: true });
+    }
+    return rows.map((r) => (!r ? r : r.id === 'lancamentos' ? { ...r, data: lanc } : r.id === 'contas' ? { ...r, data: contas } : r.id === 'mensal' ? { ...r, data: mensal } : r));
+  }
   function aplicarLimites(rows) {
     const m = rows.find((r) => r && r.id === 'metas'); if (!m || !limites.length) return rows;
     const data = m.data.map((x) => { const l = limites.find((y) => y.nivel === x.nivel && y.chave === x.chave); return l ? { ...x, valor_meta: +l.valor_meta } : x; });
@@ -127,7 +163,8 @@
     return rows.map((r) => (r === me ? { ...me, data } : r));
   }
   function setDados(rows) {
-    rows = separarInvest(rows);
+    bruto = rows;
+    rows = separarInvest(aplicarCorrecoes(rows));
     rows = mesclarParcelas(mesclarBens(aplicarLimites(rows)));
     for (const id of DATASETS) store.set(id, { status: 'missing', data: [] });
     for (const r of rows) store.set(r.id, { status: 'ok', data: r.data });
@@ -193,6 +230,7 @@
       await rotuloFilhos();
       const { data, error } = await sb.from('datasets').select('id, data, updated_at').eq('household_id', household.id);
       if (error) throw error;
+      try { const cr = await sb.from('correcoes').select('lancamento_id, para_conta, criado_em').eq('household_id', household.id).order('criado_em'); correcoes = cr.data || []; } catch (e) { correcoes = []; }
       try { const lr = await sb.from('limites').select('nivel, chave, valor_meta').eq('household_id', household.id); limites = lr.data || []; } catch (e) { limites = []; }
       const simples = !data.some((d) => d.id === 'mensal');
       document.body.classList.toggle('oikos-simples', simples);
@@ -614,11 +652,13 @@ window.APP = {
       return data;
     },
     async salvarCorrecoes(lista) {
-      if (demo) { console.info('[demo] correções', lista); return; }
+      if (demo) { correcoes = correcoes.concat(lista.map(({ l, para }) => ({ lancamento_id: l.id, para_conta: para }))); if (bruto) setDados(bruto); return; }
       const { data: u } = await sb.auth.getUser();
       const rows = lista.map(({ l, para }) => ({ household_id: household.id, lancamento_id: l.id, data: l.data, descricao: l.descricao, valor: l.valor, de_conta: l.conta, para_conta: para, criado_por: u.user.id }));
-      const { error } = await sb.from('correcoes').insert(rows);
+      const { error } = await comSessao(() => sb.from('correcoes').insert(rows));
       if (error) throw error;
+      correcoes = correcoes.concat(rows.map((r) => ({ lancamento_id: r.lancamento_id, para_conta: r.para_conta, criado_em: new Date().toISOString() })));
+      if (bruto) setDados(bruto);
     },
   };
 

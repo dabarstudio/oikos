@@ -37,7 +37,7 @@
 <script src="vendor/d3.min.js"></script>
 <script src="vendor/supabase.js"></script>
 <script src="config.js"></script>
-<script src="app.js?v=24"></script>
+<script src="app.js?v=25"></script>
 <script src="mobile.js?v=8"></script>
 <script src="mobile-contas.js?v=1"></script>
 <script src="sabedoria.js?v=4"></script>
@@ -1506,6 +1506,7 @@
   const { BRL } = window.FV;
   const cap = (s) => (s ? s.charAt(0) + s.slice(1).toLowerCase() : '');
   window.FV.pend = window.FV.pend || new Map();
+  window.FV.toast = (msg) => { let t = document.getElementById('fv-toast'); if (!t) { t = document.createElement('div'); t.id = 'fv-toast'; t.setAttribute('role', 'status'); t.style.cssText = 'position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#1f3d2b;color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;z-index:9999;box-shadow:0 4px 14px rgba(0,0,0,.2);max-width:calc(100vw - 32px);text-align:center;transition:opacity .3s'; document.body.appendChild(t); } t.textContent = msg; t.style.opacity = '1'; clearTimeout(t._h); t._h = setTimeout(() => { t.style.opacity = '0'; }, 2200); };
   window.FV.pendOf = (id) => window.FV.pend.get(id);
   const opcoes = () => {
     const c = dash.data('contas'); if (c.status !== 'ok') return [];
@@ -1534,7 +1535,14 @@
     ['pointerdown', 'touchstart', 'focus', 'keydown'].forEach((ev) => sel.addEventListener(ev, encher, { passive: true }));
     const p = window.FV.pend.get(l.id);
     if (p) { encher(); sel.value = p.para; sel.classList.add('set'); }
-    sel.addEventListener('change', () => {
+    sel.addEventListener('change', async () => {
+      if (sel.value && window.APP && window.APP.salvarCorrecoes) {
+        // salva na hora: a categoria muda e os números são recalculados imediatamente
+        const para = sel.value; sel.disabled = true; window.FV.pend.delete(l.id);
+        try { await window.APP.salvarCorrecoes([{ l, para }]); window.FV.toast && window.FV.toast('✅ Salvo: ' + cap(para)); }
+        catch (e) { sel.disabled = false; window.FV.pend.set(l.id, { l, para }); window.FV.draw(); alert('Não foi possível salvar agora: ' + (e.message || e) + '. A correção ficou pendente; tente "Salvar correções".'); }
+        return;
+      }
       if (!sel.value) window.FV.pend.delete(l.id); else window.FV.pend.set(l.id, { l, para: sel.value });
       window.FV.draw();
     });
