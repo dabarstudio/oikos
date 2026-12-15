@@ -92,7 +92,7 @@ footer{background:var(--ink);color:#fff;text-align:center;padding:26px 20px;font
 // número de WhatsApp de quem atende os convites (só dígitos, com 55 e DDD). Vazio = leva para o app.
 const WHATS = '';
 const msg = encodeURIComponent('Olá! Vi o Denário e EU QUERO testar com a minha família.');
-document.querySelectorAll('.js-quero').forEach((a) => { a.href = WHATS ? 'https://wa.me/' + WHATS + '?text=' + msg : './'; if (WHATS) { a.target = '_blank'; a.rel = 'noopener'; } });
+document.querySelectorAll('.js-quero').forEach((a) => { a.href = WHATS ? 'https://wa.me/' + WHATS + '?text=' + msg : './?criar=1'; if (WHATS) { a.target = '_blank'; a.rel = 'noopener'; } });
 </script>
 </body>
 </html>

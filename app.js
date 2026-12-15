@@ -671,12 +671,49 @@ window.APP = {
     sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
     const { data: { session } } = await sb.auth.getSession();
     if (session) { mostrar(true); carregar(); } else mostrar(false);
+    // ---------- criar conta (famílias de fora) ----------
+    let criando = false;
+    const traduz = (m) => (/already registered|already been registered/i.test(m) ? 'Este e-mail já tem conta. Toque em "Entrar" ou em "Esqueci a senha".'
+      : /Password should be at least/i.test(m) ? 'A senha precisa ter pelo menos 8 caracteres.'
+      : /valid email|invalid format|Unable to validate email/i.test(m) ? 'Confira o e-mail digitado.'
+      : /rate limit|too many|security purposes/i.test(m) ? 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.'
+      : /Email not confirmed/i.test(m) ? 'Falta confirmar o e-mail: abra a mensagem que enviamos e toque no link.'
+      : /sending.*email|Error sending/i.test(m) ? 'Não conseguimos enviar o e-mail de confirmação agora. Tente mais tarde.'
+      : m);
+    const modo = (c) => {
+      criando = c; $('sv-err').textContent = ''; $('sv-ok').hidden = true;
+      $('sv-f-nome').hidden = !c; $('sv-f-senha2').hidden = !c; $('sv-esqueci').hidden = c;
+      $('sv-nome').required = c; $('sv-senha2').required = c;
+      $('sv-senha').autocomplete = c ? 'new-password' : 'current-password';
+      $('sv-entrar').textContent = c ? 'Criar minha conta' : 'Entrar';
+      $('sv-sub').textContent = c ? 'Crie sua conta grátis. Depois você cria a sua família ou entra com um código de convite.' : 'Entre com o e-mail e a senha cadastrados.';
+      $('sv-troca-tx').textContent = c ? 'Já tem conta?' : 'Ainda não tem conta?';
+      $('sv-troca-btn').textContent = c ? 'Entrar' : 'Criar conta grátis';
+      (c ? $('sv-nome') : $('sv-email')).focus({ preventScroll: true });
+    };
+    $('sv-troca-btn').addEventListener('click', () => modo(!criando));
+    if (/[?&#](criar|cadastro)(=1)?\b/.test(location.search + location.hash)) modo(true);
+    async function criarConta() {
+      const nome = $('sv-nome').value.trim(), email = $('sv-email').value.trim(), p = $('sv-senha').value;
+      if (nome.length < 2) { $('sv-err').textContent = 'Escreva seu nome.'; return; }
+      if (p.length < 8) { $('sv-err').textContent = 'A senha precisa ter pelo menos 8 caracteres.'; return; }
+      if (p !== $('sv-senha2').value) { $('sv-err').textContent = 'As duas senhas não estão iguais.'; return; }
+      const { data, error } = await sb.auth.signUp({ email, password: p, options: { data: { nome }, emailRedirectTo: location.origin + location.pathname } });
+      if (error) { $('sv-err').textContent = traduz(error.message); return; }
+      // e-mail já cadastrado e confirmado: o Supabase responde sem erro, mas sem identidades
+      if (data.user && Array.isArray(data.user.identities) && !data.user.identities.length) { $('sv-err').textContent = traduz('already registered'); return; }
+      $('sv-senha').value = ''; $('sv-senha2').value = '';
+      if (data.session) { mostrar(true); carregar(); return; }
+      $('sv-ok').hidden = false;
+      $('sv-ok').textContent = '📧 Quase lá! Enviamos um link de confirmação para ' + email + '. Abra o e-mail (veja também o spam), toque no link e você volta para cá já dentro do app.';
+    }
     $('sv-form').addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const btn = $('sv-entrar'); btn.disabled = true; $('sv-err').textContent = '';
+      if (criando) { try { await criarConta(); } finally { btn.disabled = false; } return; }
       const { error } = await sb.auth.signInWithPassword({ email: $('sv-email').value.trim(), password: $('sv-senha').value });
       btn.disabled = false;
-      if (error) { $('sv-err').textContent = error.message === 'Invalid login credentials' ? 'E-mail ou senha incorretos.' : error.message; return; }
+      if (error) { $('sv-err').textContent = error.message === 'Invalid login credentials' ? 'E-mail ou senha incorretos.' : traduz(error.message); return; }
       $('sv-senha').value = '';
       mostrar(true); carregar();
     });
@@ -686,7 +723,7 @@ window.APP = {
       const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
       $('sv-err').textContent = error ? error.message : 'Enviamos um link para redefinir a senha.';
     });
-    sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') mostrar(false); if (ev === 'PASSWORD_RECOVERY') { $('sv-nova').hidden = false; } });
+    let entrou = !!session; sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' && !entrou && $('sv-app').hidden) { entrou = true; mostrar(true); carregar(); } if (ev === 'SIGNED_OUT') mostrar(false); if (ev === 'PASSWORD_RECOVERY') { $('sv-nova').hidden = false; } });
     $('sv-nova-btn').addEventListener('click', async () => {
       const p = $('sv-nova-senha').value; if (p.length < 8) { $('sv-nova-msg').textContent = 'Use pelo menos 8 caracteres.'; return; }
       const { error } = await sb.auth.updateUser({ password: p });
