@@ -72,7 +72,17 @@
   }
   async function ler(file) {
     const L = window.OIKOS_EXTRATO_LER, buf = await file.arrayBuffer(), nome = file.name.toLowerCase();
-    if (nome.endsWith('.pdf') || file.type === 'application/pdf') { const r = L.pdf(await linhasPdf(buf)); return { banco: r.banco, itens: r.itens }; }
+    if (nome.endsWith('.pdf') || file.type === 'application/pdf') {
+      const ls = await linhasPdf(buf);
+      if (!ls.length) throw new Error('Esse PDF é uma imagem (foto/digitalizado) e não tem texto para ler. Baixe o extrato em OFX, CSV, Excel ou no PDF do próprio app do banco.');
+      const r = L.pdf(ls); return { banco: r.banco, itens: r.itens };
+    }
+    if (/\.(xlsx|xls|ods)$/.test(nome)) {
+      if (!window.XLSX) await new Promise((ok, erro) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = ok; s.onerror = () => erro(new Error('Sem internet para ler Excel.')); document.head.append(s); });
+      const wb = window.XLSX.read(new Uint8Array(buf), { type: 'array', cellDates: false, raw: false });
+      let itens = []; for (const n of wb.SheetNames) { itens = L.csv(window.XLSX.utils.sheet_to_csv(wb.Sheets[n], { FS: ';' })); if (itens.length) break; }
+      return { banco: null, itens };
+    }
     const t = texto(buf);
     if (/<OFX>|OFXHEADER/i.test(t)) return { banco: (t.match(/<ORG>([^<\r\n]+)/i) || [])[1] || null, itens: L.ofx(t) };
     return { banco: /nubank|nu pagamentos/i.test(t) ? 'Nubank' : null, itens: L.csv(t) };
@@ -86,6 +96,13 @@
     return todos.find((g) => String(g.envelope || '').startsWith('entrada_') === ent && Math.abs(+g.valor - alvo) < 0.01 && Math.abs(new Date(g.data + 'T12:00:00').getTime() - t) <= 3 * 864e5);
   }
 
+  // lançamentos que já estão no Denário (extratos lançados antes, aba Lançamentos): mesmo valor e sinal, até 2 dias
+  function noLivro(it, usados) {
+    const la = window.dash && dash.data('lancamentos'); if (!la || la.status !== 'ok') return null;
+    const t = new Date(it.data + 'T12:00:00').getTime();
+    return (la.data || []).find((r, i) => !usados.has('L' + i) && r.tipo !== 'Transferência' && Math.abs(Math.abs(+r.valor) - Math.abs(it.valor)) < 0.01 && Math.sign(+r.valor) === Math.sign(it.valor)
+      && r.data && Math.abs(new Date(r.data + 'T12:00:00').getTime() - t) <= 2 * 864e5 && (usados.add('L' + i), true)) || null;
+  }
   function abrir() { st = { passo: 1, conta: null, itens: [], erro: '' }; render(); document.body.classList.add('ex-open'); }
   const fechar = () => document.body.classList.remove('ex-open');
 
@@ -93,14 +110,16 @@
     const b = sh.querySelector('.ex-body');
     if (st.passo === 1) {
       b.innerHTML = `<p class="ag-q">📥 Importar extrato do banco</p>
-        <p class="ex-p">Baixe o extrato no app do banco e escolha o arquivo aqui. Funciona com <b>OFX</b> (o melhor), <b>CSV</b> e <b>PDF</b> do Bradesco e do Nubank.</p>
+        <p class="ex-p">Baixe o extrato no app do banco e escolha o arquivo aqui. Funciona com <b>qualquer banco</b>: <b>OFX</b> (o melhor), <b>CSV</b>, <b>Excel</b> ou o <b>PDF</b> do extrato. Confira as categorias antes de importar.</p>
         <p class="ag-l">De qual conta é o extrato? <small>(opcional)</small></p><div id="ex-bk"></div>
-        <label class="ex-file"><input type="file" id="ex-arq" accept=".ofx,.qfx,.csv,.txt,.pdf,application/pdf,text/csv"><span>📄 Escolher o arquivo do extrato</span></label>
+        <label class="ex-file"><input type="file" id="ex-arq" accept=".ofx,.qfx,.csv,.txt,.pdf,.xlsx,.xls,.ods,application/pdf,text/csv"><span>📄 Escolher o arquivo do extrato</span></label>
         <p class="ex-err" role="alert">${esc(st.erro)}</p>
         <details class="ex-ajuda"><summary>Como baixar o extrato?</summary><ul>
           <li><b>Nubank:</b> no app, toque em "Conta" → ícone de compartilhar ou "Pedir extrato" → escolha o período e o formato <b>OFX</b> ou <b>CSV</b> (chega no e-mail). Também serve o PDF.</li>
           <li><b>Bradesco:</b> no app, "Saldos e extratos" → "Extrato" → escolha o período → "Salvar PDF" ou "Exportar". No Internet Banking dá para baixar em <b>OFX</b>.</li>
-          <li><b>Outros bancos:</b> procure "exportar extrato" ou "Money/OFX".</li></ul></details>`;
+          <li><b>Itaú, Santander, Caixa, BB, Inter, C6, Sicoob, Sicredi, Mercado Pago…:</b> no app ou Internet Banking, procure <b>"Exportar extrato"</b>, <b>"Salvar PDF"</b> ou <b>"OFX/Money"</b>.</li>
+          <li><b>Fatura do cartão:</b> também dá (PDF, CSV ou OFX). Compras entram como gasto e o pagamento da fatura fica de fora.</li>
+          <li>Foto ou PDF escaneado não funciona: precisa ser o arquivo gerado pelo banco.</li></ul></details>`;
       const bk = document.getElementById('ex-bk');
       if (window.OIKOS_BANCOS) window.OIKOS_BANCOS.montar(bk, st.conta, (v) => { st.conta = v; st.erro = ''; render(); });
       return;
@@ -116,6 +135,7 @@
         <div class="ex-lista">${st.itens.map((i, n) => `<div class="ex-it ${i.cat.startsWith('_') ? 'fora' : ''}">
           <div class="ex-l1"><span class="ex-d">${dm(i.data).slice(0, 5)}</span><span class="ex-desc">${esc(i.descricao)}</span><b class="${i.valor > 0 ? 'pos' : ''}">${i.valor > 0 ? '+' : '−'}${BRL.format(Math.abs(i.valor))}</b></div>
           <select data-n="${n}" aria-label="Categoria de ${esc(i.descricao)}">${opts(i)}</select>
+          ${i.livro ? `<small class="ex-par">📒 Já está no Denário (${esc(i.livro.origem || '')} ${dm(i.livro.data).slice(0, 5)}) — fica de fora para não contar duas vezes</small>` : ''}
           ${i.par ? `<small class="ex-par">✍️ Já anotado à mão (${esc(i.par.descricao || '')}) — o anotado será trocado por este</small>` : ''}</div>`).join('')}</div>
         <button type="button" class="ag-next ex-go" data-importar ${sel.length ? '' : 'disabled'}>Importar ${sel.length} lançamento${sel.length === 1 ? '' : 's'}</button>`;
       return;
@@ -136,7 +156,9 @@
       const usados = new Set();
       const itens = window.OIKOS_EXTRATO_LER.comRef(r.itens.map((i) => ({ ...i, descricao: limpaDesc(i.descricao) })), st.conta)
         .sort((a, b) => a.data.localeCompare(b.data))
-        .map((i) => { const par = anotadoIgual(i, usados); if (par) usados.add(par.id); return { ...i, cat: par ? (par.envelope || categoria(i, nomes)) : categoria(i, nomes), par }; });
+        .map((i) => {
+          const livro = noLivro(i, usados); if (livro) return { ...i, cat: '_ignorar', livro };
+          const par = anotadoIgual(i, usados); if (par) usados.add(par.id); return { ...i, cat: par ? (par.envelope || categoria(i, nomes)) : categoria(i, nomes), par }; });
       Object.assign(st, { passo: 2, itens, banco: r.banco }); if (!st.conta) st.conta = r.banco || 'Extrato';
       render(); sh.querySelector('.ag-panel').scrollTop = 0;
     } catch (e) { console.error(e); st.erro = e.message || String(e); render(); }
@@ -176,7 +198,7 @@
     const card = document.getElementById('card-lanc');
     if (card) {
       const c = document.createElement('button'); c.type = 'button'; c.className = 'ex-cta'; c.setAttribute('data-extrato', '');
-      c.innerHTML = '<span aria-hidden="true">📥</span><span><b>Importar extrato do banco</b><small>OFX, CSV ou PDF · as categorias vêm sugeridas</small></span>';
+      c.innerHTML = '<span aria-hidden="true">📥</span><span><b>Importar extrato do banco</b><small>Qualquer banco · OFX, CSV, Excel ou PDF</small></span>';
       card.before(c);
     }
     document.addEventListener('click', (e) => { if (e.target.closest('[data-extrato]')) abrir(); });

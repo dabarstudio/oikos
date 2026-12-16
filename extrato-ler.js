@@ -8,7 +8,7 @@
   // "1.234,56" | "-1234.56" | "R$ 12,00" | "12,00-" → número
   function valorNum(s) {
     let t = String(s).replace(/R\$|\s/g, '');
-    let neg = /^-|-$|^\(.*\)$/.test(t); t = t.replace(/[()\-+]/g, '');
+    let neg = /^-|-$|^\(.*\)$|D$/i.test(t); t = t.replace(/[()\-+]|[DC]$/gi, '');
     if (/,\d{1,2}$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');
     else t = t.replace(/,/g, '');
     const n = parseFloat(t); return isFinite(n) ? (neg ? -n : n) : NaN;
@@ -50,7 +50,9 @@
   function csv(txt) {
     const prim = txt.split('\n')[0] || '';
     const sep = (prim.match(/;/g) || []).length > (prim.match(/,/g) || []).length ? ';' : ',';
-    const L = linhasCsv(txt, sep); if (L.length < 2) return [];
+    let L = linhasCsv(txt, sep); if (L.length < 2) return [];
+    const ehCab = (r) => { const j = r.join(' ').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); return /\b(data|date)\b/.test(j) && /(valor|amount|value|credito|debito|quantia)/.test(j); };
+    const ic = L.slice(0, 25).findIndex(ehCab); if (ic > 0) L = L.slice(ic);
     const h = L[0].map((x) => limpa(x).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''));
     const col = (...nomes) => h.findIndex((x) => nomes.some((n) => x === n || x.startsWith(n)));
     const iData = col('data', 'date', 'dt'), iValor = col('valor', 'amount', 'value', 'quantia');
@@ -120,12 +122,65 @@
     }
     return out;
   }
+  // ---------- PDF de qualquer banco: data + descrição + valor em cada linha ----------
+  const RX_DATA = /(^|\s)(\d{2})[\/.-](\d{2})(?:[\/.-](\d{2,4}))?(?=\s|$)|(^|\s)(\d{1,2}) ?(?:de )?(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-zç]*\.?(?: ?(?:de )?(\d{4}))?(?=\s|$)/i;
+  const RX_VAL = /(?:^|\s)(R\$\s?)?([-+]?\s?\d{1,3}(?:\.\d{3})*,\d{2}|[-+]?\d+,\d{2})(\s?[-DC])?(?=\s|$)/gi;
+  const POS = /recebid|cr[ée]dito|dep[óo]sito|estorno|sal[áa]rio|resgate|rendimento|devolu|reembolso|entrada/i;
+  const NEG = /enviad|pagamento|pagto|compra|d[ée]bito|saque|tarifa|juros|iof|encargo|aplica[çc][ãa]o|boleto|transfer[êe]ncia enviada|sa[íi]da|cobran/i;
+  function pdfGenerico(linhas) {
+    const txt = (l) => limpa(l.itens.map((i) => i.t).join(' '));
+    const tudo = linhas.map(txt).join('\n');
+    const anos = {}; (tudo.match(/\b\d{2}\/\d{2}\/(\d{4})\b/g) || []).forEach((d) => { const a = d.slice(-4); anos[a] = (anos[a] || 0) + 1; });
+    let ano = +(Object.keys(anos).sort((a, b) => anos[b] - anos[a])[0] || new Date().getFullYear());
+    const fatura = /fatura|cart[ãa]o de cr[ée]dito|limite dispon/i.test(tudo) && !/saldo anterior/i.test(tudo);
+    let xCred = null, xDeb = null, sinalSecao = 0, data = null, saldoAnt = null, mesAnt = null; const out = [];
+    for (let k = 0; k < linhas.length; k++) {
+      const l = linhas[k]; let T = txt(l);
+      const hc = l.itens.find((i) => /^(cr[ée]dito|entradas?)\b/i.test(i.t.trim())), hd = l.itens.find((i) => /^(d[ée]bito|sa[íi]das?)\b/i.test(i.t.trim()));
+      if (hc && hd) { xCred = hc.x; xDeb = hd.x; continue; }
+      if (/^(total de )?entradas\b/i.test(T) && !RX_VAL.test(T)) { sinalSecao = 1; continue; } RX_VAL.lastIndex = 0;
+      if (/^(total de )?sa[íi]das\b/i.test(T) && !RX_VAL.test(T)) { sinalSecao = -1; continue; } RX_VAL.lastIndex = 0;
+      const md = T.match(RX_DATA);
+      if (md) {
+        let d, m, a;
+        if (md[2]) { d = +md[2]; m = +md[3]; a = md[4] ? (md[4].length === 2 ? 2000 + +md[4] : +md[4]) : null; }
+        else { d = +md[6]; m = MESES[md[7].slice(0, 3).toUpperCase()]; a = md[8] ? +md[8] : null; }
+        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+          if (!a) { if (mesAnt && m < mesAnt && mesAnt - m > 6) ano++; a = ano; if (new Date(a, m - 1, d) - Date.now() > 31 * 864e5) a -= 1; } mesAnt = m;
+          data = `${a}-${p2(m)}-${p2(d)}`; T = limpa(T.replace(md[0], ' '));
+        }
+      }
+      if (!data || /saldo (anterior|do dia|final|em conta|dispon)|^saldo\b|total (de|do|da)|subtotal|limite/i.test(T)) {
+        const sv = [...T.matchAll(RX_VAL)]; if (/saldo/i.test(T) && sv.length) saldoAnt = valorNum(sv[sv.length - 1][2] + (sv[sv.length - 1][3] || ''));
+        continue;
+      }
+      const vals = [...T.matchAll(RX_VAL)]; if (!vals.length) continue;
+      const bruto = vals[0][2] + (vals[0][3] || ''); let v = valorNum(bruto); if (!isFinite(v) || !v) continue;
+      let desc = limpa(T.slice(0, vals[0].index).replace(/R\$\s*$/, '')) || limpa(T.replace(vals[0][0], ' ').replace(RX_VAL, ' '));
+      desc = desc.replace(/^\d{5,}\s+/, '').replace(/\s+\d{5,}$/, '');
+      if (!desc || desc.length < 2) { const ant = k > 0 ? txt(linhas[k - 1]) : ''; if (ant && !RX_VAL.test(ant)) desc = ant; RX_VAL.lastIndex = 0; }
+      let sinal = 0;
+      if (/^-|-$|D$/i.test(bruto.replace(/\s/g, ''))) sinal = -1; else if (/C$/i.test(bruto.trim())) sinal = 1; else if (/^\+/.test(bruto.trim())) sinal = 1;
+      if (!sinal && vals.length >= 2 && saldoAnt != null) { const sd = valorNum(vals[vals.length - 1][2] + (vals[vals.length - 1][3] || '')); const dif = Math.round((sd - saldoAnt) * 100) / 100; if (Math.abs(Math.abs(dif) - Math.abs(v)) < 0.02) sinal = dif > 0 ? 1 : -1; }
+      if (!sinal && xCred != null) { const it = l.itens.find((i) => i.t.includes(vals[0][2].trim().replace(/^[-+]\s?/, ''))); if (it) sinal = Math.abs(it.x - xCred) < Math.abs(it.x - xDeb) ? 1 : -1; }
+      if (!sinal && sinalSecao) sinal = sinalSecao;
+      if (!sinal) sinal = fatura ? (/pagamento|estorno|cr[ée]dito/i.test(desc) ? 1 : -1) : POS.test(desc) ? 1 : NEG.test(desc) ? -1 : -1;
+      if (vals.length >= 2) saldoAnt = valorNum(vals[vals.length - 1][2] + (vals[vals.length - 1][3] || ''));
+      out.push({ data, valor: sinal * Math.abs(v), descricao: desc || 'Lançamento' });
+    }
+    return out;
+  }
   function pdf(linhas) {
     const tudo = linhas.map((l) => l.itens.map((i) => i.t).join(' ')).join('\n');
-    if (/nubank|Nu Pagamentos/i.test(tudo) && /Total de (entradas|sa[ií]das)/i.test(tudo)) return { banco: 'Nubank', itens: pdfNubank(linhas) };
-    if (/bradesco/i.test(tudo)) return { banco: 'Bradesco', itens: pdfBradesco(linhas) };
-    const b = pdfBradesco(linhas); if (b.length) return { banco: null, itens: b };
-    return { banco: null, itens: pdfNubank(linhas) };
+    const BANCOS = [['Nubank', /nubank|nu pagamentos/i], ['Bradesco', /bradesco/i], ['Itaú', /ita[úu] unibanco|banco ita[úu]/i], ['Banco do Brasil', /banco do brasil/i],
+      ['Caixa', /caixa econ[ôo]mica/i], ['Santander', /santander/i], ['Inter', /banco inter\b|inter&co/i], ['C6 Bank', /\bc6 ?bank\b/i], ['Sicoob', /sicoob/i], ['Sicredi', /sicredi/i],
+      ['Mercado Pago', /mercado ?pago/i], ['PicPay', /picpay/i], ['PagBank', /pagbank|pagseguro/i], ['Neon', /\bneon\b/i], ['BTG', /\bbtg\b/i], ['XP', /\bxp investimentos\b/i], ['Cora', /\bcora\b/i], ['Banrisul', /banrisul/i]];
+    const banco = (BANCOS.find(([, rx]) => rx.test(tudo)) || [null])[0];
+    let itens = [];
+    if (banco === 'Nubank' && /Total de (entradas|sa[ií]das)/i.test(tudo)) itens = pdfNubank(linhas);
+    else if (banco === 'Bradesco') itens = pdfBradesco(linhas);
+    if (!itens.length) itens = pdfGenerico(linhas);
+    return { banco, itens };
   }
 
   // referência estável para não importar duas vezes a mesma linha
@@ -139,6 +194,6 @@
     });
   }
 
-  const api = { ofx, csv, pdf, pdfBradesco, pdfNubank, comRef, valorNum, dataIso };
+  const api = { ofx, csv, pdf, pdfBradesco, pdfNubank, pdfGenerico, comRef, valorNum, dataIso };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else raiz.OIKOS_EXTRATO_LER = api;
 })(typeof window !== 'undefined' ? window : globalThis);
