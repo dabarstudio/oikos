@@ -100,9 +100,10 @@
     const p = P[i]; if (!p) return;
     const link = new URL('conheca.html', location.href).href.split('?')[0];
     const txt = `“${p.v}” (${p.r})\n\nNa prática: ${p.l}\n\nDenário · finanças à luz da Bíblia\n${link}`;
+    const curto = `Conheça o Denário 👉 ${link}`;
     let arq = null; try { arq = imagem(p, link); } catch (e) { console.error(e); }
     try {
-      if (arq && navigator.canShare && navigator.canShare({ files: [arq] })) { await navigator.share({ files: [arq], text: txt }); return; }
+      if (arq && navigator.canShare && navigator.canShare({ files: [arq] })) { await navigator.share({ files: [arq], text: curto }); return; }
       if (navigator.share) { await navigator.share({ text: txt }); return; }
       if (arq) { const a = document.createElement('a'); a.href = URL.createObjectURL(arq); a.download = arq.name; a.click(); }
       await navigator.clipboard.writeText(txt); btn.textContent = 'Imagem baixada · texto copiado ✓'; setTimeout(() => { btn.textContent = 'Compartilhar'; }, 2200);
