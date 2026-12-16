@@ -18,9 +18,13 @@
   const ontem = () => { const d = new Date(Date.now() - 864e5); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
   let sh, f, lista = [];
 
-  window.OIKOS_GASTOS = { lista: () => lista, mapa: MAPA };
+  let entradas = [];
+  const ehEntrada = (g) => String(g.envelope || '').startsWith('entrada_');
+  window.OIKOS_GASTOS = { lista: () => lista, entradas: () => entradas, mapa: MAPA };
   async function recarregar() {
-    try { lista = await window.APP.gastos.listar(); } catch (e) { console.error(e); lista = []; }
+    let todos = [];
+    try { todos = await window.APP.gastos.listar(); } catch (e) { console.error(e); }
+    lista = todos.filter((g) => !ehEntrada(g)); entradas = todos.filter(ehEntrada);
     document.dispatchEvent(new Event('oikos:gastos')); listaGastos();
   }
 

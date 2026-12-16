@@ -1,0 +1,22 @@
+/* Denário — entradas (o que entrou / a receber) */
+.en-card { display: grid; gap: 10px; }
+.en-row { display: grid; gap: 2px; background: var(--color-bg, #f6f5ef); border-radius: 12px; padding: 6px 12px; }
+.en-row > div { min-width: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 6px 0; }
+.en-row > div + div { border-top: 1px solid var(--color-border-line); }
+.en-lbl { font-size: 14px; color: var(--color-fg-muted); }
+.en-v { font-size: 18px; font-weight: 700; white-space: nowrap; }
+.en-v.pos, .en-pos { color: #1d7a45; } .en-v.neg { color: var(--color-bad, #b3261e); }
+.en-ar { margin: 0; font-size: 14px; color: #7a5a00; background: #fff6dc; border-radius: 10px; padding: 8px 10px; }
+.en-cta { font: inherit; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; width: 100%; border: 1.5px dashed #1d7a45; color: #1d7a45; background: #f1f8f3; border-radius: 12px; padding: 12px 14px; font-weight: 600; font-size: 15px; cursor: pointer; text-align: left; }
+.en-cta span { font-size: 20px; line-height: 1; } .en-cta small { font-weight: 400; color: var(--color-fg-muted); font-size: 12.5px; }
+.en-sheet .en-next { background: #1d7a45; border-color: #1d7a45; }
+.en-money input { color: #1d7a45; }
+.en-date { max-width: 170px; }
+.en-it { grid-template-columns: 32px minmax(0, 1fr) auto !important; }
+.en-it .en-acts { grid-column: 2 / -1; display: flex; gap: 6px; justify-content: flex-end; align-items: center; }
+.en-ok { font: inherit; font-size: 13px; font-weight: 600; border: 1px solid #1d7a45; color: #1d7a45; background: #f1f8f3; border-radius: 999px; padding: 5px 12px; cursor: pointer; }
+.en-pend .en-pos { color: #7a5a00; }
+/* a folha de entradas abre só com en-open (não junto com a de gastos) */
+body.ag-open .en-sheet { pointer-events: none; } body.ag-open .en-sheet .ag-scrim { opacity: 0; } body.ag-open .en-sheet .ag-panel { transform: translateY(105%); }
+body.en-open .en-sheet { pointer-events: auto; } body.en-open .en-sheet .ag-scrim { opacity: 1; } body.en-open .en-sheet .ag-panel { transform: none; }
+body.en-open .ag-fab { display: none; }
