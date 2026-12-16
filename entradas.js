@@ -30,7 +30,7 @@
   function passo() {
     const b = sh.querySelector('.en-body');
     if (f.passo === 1) {
-      b.innerHTML = `<p class="ag-q">Quanto entrou <small>(ou vai entrar)</small>?</p>
+      b.innerHTML = `<p class="ag-q">Quanto entrou? <small>(ou quanto vai entrar)</small></p>
         <div class="ag-money en-money"><span>R$</span><input id="en-val" inputmode="decimal" placeholder="0,00" value="${f.valor}" autocomplete="off"></div>
         <button type="button" class="ag-next en-next" data-next1>Continuar</button>`;
     } else if (f.passo === 2) {
