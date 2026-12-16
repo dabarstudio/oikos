@@ -113,8 +113,9 @@
     const card = document.getElementById('card-lanc'); if (!card) return;
     let box = document.getElementById('ag-lista');
     if (!box) { box = document.createElement('div'); box.id = 'ag-lista'; box.className = 'ag-lista'; card.before(box); }
-    if (!lista.length) { box.innerHTML = ''; return; }
-    box.innerHTML = '<h3>Anotados no app <small>ainda não chegaram pelo extrato</small></h3>' + lista.slice(0, 20).map((g) => {
+    const manuais = lista.filter((g) => g.origem !== 'extrato');
+    if (!manuais.length) { box.innerHTML = ''; return; }
+    box.innerHTML = '<h3>Anotados no app <small>ainda não chegaram pelo extrato</small></h3>' + manuais.slice(0, 20).map((g) => {
       const c = cat(g.envelope); const d = g.data.split('-').reverse().slice(0, 2).join('/');
       return `<div class="ag-it"><span class="ag-ie">${c[1]}</span><span class="ag-in"><b>${g.descricao || c[2]}</b><small>${d} · ${(FORMAS.find((x) => x[0] === g.forma) || ['', '', g.forma])[2]}${g.conta ? ' · ' + g.conta : ''}${g.parcelas > 1 ? ' · <em>' + g.parcelas + 'x de ' + BRL.format(g.valor / g.parcelas) + '</em>' : ''}${g.reembolsar ? ' · <em>a receber de ' + (g.reembolso_de || '?') + '</em>' : ''}</small></span><span class="ag-iv">${BRL.format(g.valor)}</span><span class="ag-acts"><button type="button" class="ag-edit" data-edit="${g.id}" aria-label="Editar">✏️</button><button type="button" class="ag-del" data-del="${g.id}" aria-label="Apagar">🗑️</button></span></div>`;
     }).join('');

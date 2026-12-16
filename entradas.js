@@ -111,7 +111,7 @@
     const card = document.getElementById('card-lanc'); if (!card) return;
     let box = document.getElementById('en-lista');
     if (!box) { box = document.createElement('div'); box.id = 'en-lista'; box.className = 'ag-lista en-lista'; card.before(box); }
-    const L = lista().slice().sort((a, b) => String(b.data).localeCompare(String(a.data)));
+    const L = lista().filter((g) => g.origem !== 'extrato').slice().sort((a, b) => String(b.data).localeCompare(String(a.data)));
     if (!L.length) { box.innerHTML = ''; return; }
     box.innerHTML = '<h3>Entradas anotadas</h3>' + L.slice(0, 30).map((g) => {
       const c = cat(g.envelope), ar = g.forma === 'a_receber';

@@ -411,3 +411,9 @@ drop policy if exists "compras: apagar" on public.compras_app;
 create policy "compras: apagar" on public.compras_app for delete using (household_id in (select public.minhas_familias()));
 grant select, insert, update, delete on public.compras_app to authenticated;
 select 'ok' as compras;
+
+-- importação de extratos (OFX / CSV / PDF) pelo próprio app — dez/2026
+alter table public.gastos_app add column if not exists origem text;
+alter table public.gastos_app add column if not exists ref text;
+alter table public.gastos_app add column if not exists lote text;
+create unique index if not exists gastos_app_ref_uniq on public.gastos_app (household_id, ref) where ref is not null;

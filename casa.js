@@ -86,6 +86,7 @@ ${window.OIKOS_SAB ? window.OIKOS_SAB.card(hero ? 'planejamento' : st === 'bad' 
 <div class="cs-anot">
       <button type="button" class="cs-cta2" data-anotar><span aria-hidden="true">✍️</span><span><b>Anotar gasto</b><small>Gastou em dinheiro, PIX ou cartão? Anote aqui</small></span></button>
       <button type="button" class="cs-voz" data-falar aria-label="Anotar gasto falando"><span aria-hidden="true">🎤</span><small>Falar</small></button></div>
+      <button type="button" class="cs-ext" data-extrato>📥 Importar extrato do banco <small>OFX, CSV ou PDF</small></button>
       <h2 class="cs-h">Envelopes do mês</h2>
       <p class="cs-hint">Toque num envelope para ver o que foi gasto.</p>
       <div class="cs-grid">${envs}</div>

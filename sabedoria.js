@@ -60,14 +60,55 @@
       + '<button type="button" class="nt-btn sec" data-sbfechar>Fechar</button>';
     document.body.classList.add('sb-open'); sh.querySelector('.vc-panel').scrollTop = 0;
   }
+  // imagem para o status (1080×1920): desenhada na hora, sem esperar nada, para o compartilhamento funcionar no iPhone
+  const LOGO = new Image();
+  LOGO.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="#0e4d33"/><circle cx="50" cy="51" r="34" fill="#e2a72e"/><circle cx="50" cy="51" r="28.5" fill="none" stroke="#0e4d33" stroke-width="2.4" stroke-dasharray="1.6 4.4" stroke-linecap="round"/><g fill="none" stroke="#0e4d33" stroke-linecap="round" stroke-linejoin="round"><path d="M33 53 L50 38 L67 53" stroke-width="6"/><path d="M39 51 V67 H61 V51" stroke-width="5"/><path d="M47 67 V59 H53 V67" stroke-width="4"/></g></svg>');
+  function quebra(ctx, texto, larg) {
+    const linhas = []; let l = '';
+    for (const w of String(texto).split(/\s+/)) { const t = l ? l + ' ' + w : w; if (ctx.measureText(t).width > larg && l) { linhas.push(l); l = w; } else l = t; }
+    if (l) linhas.push(l); return linhas;
+  }
+  function imagem(p, link) {
+    const W = 1080, H = 1920, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+    const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0e4d33'); g.addColorStop(1, '#07301f'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+    // cartão
+    const M = 70, top = 330, cw = W - 2 * M;
+    const serif = 'Georgia, "Times New Roman", serif', sans = '-apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+    x.font = `italic 64px ${serif}`; let vs = quebra(x, '“' + p.v + '”', cw - 120); let fs = 64;
+    while (vs.length > 9 && fs > 44) { fs -= 4; x.font = `italic ${fs}px ${serif}`; vs = quebra(x, '“' + p.v + '”', cw - 120); }
+    x.font = `40px ${sans}`; const ls = quebra(x, 'Na prática: ' + p.l, cw - 120);
+    const ch = 140 + vs.length * fs * 1.28 + 90 + 60 + ls.length * 54 + 60;
+    const cy = Math.max(top, (H - ch) / 2);
+    x.fillStyle = '#f4ead4'; x.beginPath(); x.roundRect ? x.roundRect(M, cy, cw, ch, 44) : x.rect(M, cy, cw, ch); x.fill();
+    x.fillStyle = '#8a6a1f'; x.font = `600 34px ${sans}`; x.fillText('📖  SABEDORIA PARA HOJE', M + 60, cy + 90);
+    x.fillStyle = '#2b2419'; x.font = `italic ${fs}px ${serif}`; let y = cy + 150 + fs * 0.6;
+    vs.forEach((l) => { x.fillText(l, M + 60, y); y += fs * 1.28; });
+    x.fillStyle = '#8a6a1f'; x.font = `700 42px ${sans}`; y += 20; x.fillText(p.r, M + 60, y); y += 84;
+    x.fillStyle = '#2b2419'; x.font = `40px ${sans}`;
+    ls.forEach((l, i) => { if (i === 0) { x.font = `700 40px ${sans}`; const a = 'Na prática:'; x.fillText(a, M + 60, y); const w = x.measureText(a + ' ').width; x.font = `40px ${sans}`; x.fillText(l.slice(a.length + 1), M + 60 + w, y); } else x.fillText(l, M + 60, y); y += 54; });
+    // marca
+    if (LOGO.complete && LOGO.naturalWidth) x.drawImage(LOGO, M, 140, 120, 120);
+    x.fillStyle = '#ffffff'; x.font = `700 64px ${serif}`; x.fillText('Denário', M + 150, 208);
+    x.fillStyle = '#e2a72e'; x.font = `34px ${sans}`; x.fillText('finanças à luz da Bíblia', M + 152, 252);
+    x.fillStyle = 'rgba(255,255,255,.85)'; x.font = `34px ${sans}`; x.textAlign = 'center';
+    x.fillText('Organize as finanças da sua família', W / 2, H - 190);
+    x.fillStyle = '#e2a72e'; x.font = `700 36px ${sans}`; x.fillText(link.replace(/^https?:\/\//, ''), W / 2, H - 135);
+    const d = c.toDataURL('image/png'), b = atob(d.split(',')[1]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+    return new File([u], 'sabedoria-denario.png', { type: 'image/png' });
+  }
   async function compartilhar(i, btn) {
     const p = P[i]; if (!p) return;
-    const txt = `“${p.v}” (${p.r})\n\nNa prática: ${p.l}\n\nDenário · finanças à luz da Bíblia\nhttps://dabarstudio.github.io/denario/conheca.html`;
+    const link = new URL('conheca.html', location.href).href.split('?')[0];
+    const txt = `“${p.v}” (${p.r})\n\nNa prática: ${p.l}\n\nDenário · finanças à luz da Bíblia\n${link}`;
+    let arq = null; try { arq = imagem(p, link); } catch (e) { console.error(e); }
     try {
+      if (arq && navigator.canShare && navigator.canShare({ files: [arq] })) { await navigator.share({ files: [arq], text: txt }); return; }
       if (navigator.share) { await navigator.share({ text: txt }); return; }
-      await navigator.clipboard.writeText(txt); btn.textContent = 'Copiado ✓'; setTimeout(() => { btn.textContent = 'Compartilhar'; }, 1800);
+      if (arq) { const a = document.createElement('a'); a.href = URL.createObjectURL(arq); a.download = arq.name; a.click(); }
+      await navigator.clipboard.writeText(txt); btn.textContent = 'Imagem baixada · texto copiado ✓'; setTimeout(() => { btn.textContent = 'Compartilhar'; }, 2200);
     } catch (e) { /* cancelado */ }
   }
+  window.OIKOS_SAB_IMG = (i) => imagem(P[i], new URL('conheca.html', location.href).href);
   document.addEventListener('click', (e) => {
     const s = e.target.closest('[data-sbshare]'); if (s) return compartilhar(+s.dataset.sbshare, s);
     if (e.target.closest('[data-sbabrir]')) { document.body.classList.remove('ob-open'); return abrirTodas(); }

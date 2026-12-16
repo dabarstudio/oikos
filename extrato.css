@@ -1,0 +1,24 @@
+/* Denário — importar extrato */
+body.ag-open .ex-sheet, body.en-open .ex-sheet { pointer-events: none; } body.ag-open .ex-sheet .ag-scrim, body.en-open .ex-sheet .ag-scrim { opacity: 0; }
+body.ag-open .ex-sheet .ag-panel, body.en-open .ex-sheet .ag-panel { transform: translateY(105%); }
+body.ex-open .ex-sheet { pointer-events: auto; } body.ex-open .ex-sheet .ag-scrim { opacity: 1; } body.ex-open .ex-sheet .ag-panel { transform: none; }
+body.ex-open .ag-fab { display: none; }
+.ex-p { margin: 0 0 4px; color: var(--color-fg-muted); font-size: 14.5px; line-height: 1.45; }
+.ex-file { display: block; position: relative; margin-top: 12px; border: 2px dashed #1d7a45; border-radius: 14px; background: #f1f8f3; color: #1d7a45; font-weight: 700; text-align: center; padding: 16px; cursor: pointer; }
+.ex-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.ex-file.off { opacity: .45; border-color: var(--color-border-line); color: var(--color-fg-muted); background: none; cursor: not-allowed; }
+.ex-err { min-height: 1em; margin: 6px 0 0; color: var(--color-bad, #b3261e); font-size: 14px; }
+.ex-ajuda { margin-top: 10px; font-size: 14px; } .ex-ajuda summary { cursor: pointer; color: #1d7a45; font-weight: 600; } .ex-ajuda ul { padding-left: 18px; margin: 8px 0; display: grid; gap: 6px; color: var(--color-fg-muted); }
+.ex-sum { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 8px; } .ex-sum span { background: var(--color-bg, #f6f5ef); border-radius: 999px; padding: 6px 12px; font-size: 14px; }
+.pos { color: #1d7a45; }
+.ex-lista { display: grid; gap: 8px; margin: 8px 0 14px; }
+.ex-it { border: 1px solid var(--color-border-line); border-radius: 12px; padding: 10px; display: grid; gap: 6px; min-width: 0; }
+.ex-it.fora { opacity: .55; }
+.ex-l1 { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; }
+.ex-d { font-size: 12.5px; color: var(--color-fg-muted); } .ex-desc { font-size: 14px; overflow-wrap: anywhere; } .ex-l1 b { font-size: 14.5px; white-space: nowrap; }
+.ex-it select { font: inherit; font-size: 14px; width: 100%; min-width: 0; padding: 7px 8px; border-radius: 10px; border: 1px solid var(--color-border-line); background: var(--color-panel); }
+.ex-par { color: #7a5a00; font-size: 12.5px; }
+.ex-go { position: sticky; bottom: 0; }
+.ex-cta, .cs-ext { font: inherit; display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 1px solid var(--color-border-line); background: var(--color-panel); border-radius: 14px; padding: 12px 14px; margin: 0 0 12px; cursor: pointer; }
+.ex-cta > span:first-child { font-size: 26px; } .ex-cta b { display: block; font-size: 15px; } .ex-cta small { color: var(--color-fg-muted); font-size: 13px; }
+.cs-ext { margin-top: 10px; justify-content: center; font-weight: 600; color: #1d7a45; font-size: 15px; } .cs-ext small { font-weight: 400; color: var(--color-fg-muted); font-size: 12.5px; }

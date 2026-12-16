@@ -305,7 +305,8 @@ window.APP = {
       _sv(l) { try { localStorage.setItem('oikos-gas', JSON.stringify(l)); } catch (e) { /* ignora */ } },
       async listar() {
         if (demo) return this._ls();
-        const { data, error } = await sb.from('gastos_app').select('*').eq('household_id', household.id).eq('conciliado', false).order('data', { ascending: false }).order('criado_em', { ascending: false }).limit(200);
+        const desde = new Date(); desde.setMonth(desde.getMonth() - 13);
+        const { data, error } = await sb.from('gastos_app').select('*').eq('household_id', household.id).eq('conciliado', false).gte('data', desde.toISOString().slice(0, 10)).order('data', { ascending: false }).order('criado_em', { ascending: false }).limit(2000);
         if (error) throw error; return data;
       },
       async salvar(g) {
@@ -316,6 +317,21 @@ window.APP = {
         let { error } = await sb.from('gastos_app').insert({ ...g, household_id: household.id, pessoa: pes });
         if (error && /parcela/.test(error.message || '')) ({ error } = await sb.from('gastos_app').insert({ ...semParc(g), household_id: household.id, pessoa: pes }));
         if (error) throw error;
+      },
+      // importação de extrato: grava em lote; linhas já importadas (mesma ref) são ignoradas
+      async importar(rows) {
+        if (demo) { const l = this._ls(); const refs = new Set(l.map((x) => x.ref).filter(Boolean)); const novos = rows.filter((r) => !refs.has(r.ref)).map((r, i) => ({ ...r, id: 'x' + Date.now() + i, criado_em: new Date().toISOString() })); this._sv(novos.concat(l)); return novos.length; }
+        const { data: u } = await sb.auth.getUser();
+        const pes = minhaPessoa || (u && u.user ? u.user.email.split('@')[0] : null);
+        const refs = rows.map((r) => r.ref).filter(Boolean); let ja = new Set();
+        for (let i = 0; i < refs.length; i += 200) { const { data } = await sb.from('gastos_app').select('ref').eq('household_id', household.id).in('ref', refs.slice(i, i + 200)); (data || []).forEach((x) => ja.add(x.ref)); }
+        const novos = rows.filter((r) => !ja.has(r.ref)).map((r) => ({ ...r, household_id: household.id, pessoa: pes }));
+        for (let i = 0; i < novos.length; i += 200) { const { error } = await comSessao(() => sb.from('gastos_app').insert(novos.slice(i, i + 200))); if (error) throw error; }
+        return novos.length;
+      },
+      async desfazerLote(lote) {
+        if (demo) { this._sv(this._ls().filter((x) => x.lote !== lote)); return; }
+        const { error } = await sb.from('gastos_app').delete().eq('household_id', household.id).eq('lote', lote); if (error) throw error;
       },
       async apagar(id) {
         if (demo) { this._sv(this._ls().filter((x) => x.id !== id)); return; }
@@ -597,6 +613,21 @@ window.APP = {
         const row = { pessoa: o.pessoa, categoria: o.categoria, titulo: o.titulo, valor_alvo: o.valor_alvo, valor_guardado: o.valor_guardado || 0, prazo: o.prazo || null, atualizado_em: new Date().toISOString() };
         const r = o.id ? await sb.from('objetivos').update(row).eq('id', o.id) : await sb.from('objetivos').insert({ ...row, household_id: household.id });
         if (r.error) throw r.error;
+      },
+      // importação de extrato: grava em lote; linhas já importadas (mesma ref) são ignoradas
+      async importar(rows) {
+        if (demo) { const l = this._ls(); const refs = new Set(l.map((x) => x.ref).filter(Boolean)); const novos = rows.filter((r) => !refs.has(r.ref)).map((r, i) => ({ ...r, id: 'x' + Date.now() + i, criado_em: new Date().toISOString() })); this._sv(novos.concat(l)); return novos.length; }
+        const { data: u } = await sb.auth.getUser();
+        const pes = minhaPessoa || (u && u.user ? u.user.email.split('@')[0] : null);
+        const refs = rows.map((r) => r.ref).filter(Boolean); let ja = new Set();
+        for (let i = 0; i < refs.length; i += 200) { const { data } = await sb.from('gastos_app').select('ref').eq('household_id', household.id).in('ref', refs.slice(i, i + 200)); (data || []).forEach((x) => ja.add(x.ref)); }
+        const novos = rows.filter((r) => !ja.has(r.ref)).map((r) => ({ ...r, household_id: household.id, pessoa: pes }));
+        for (let i = 0; i < novos.length; i += 200) { const { error } = await comSessao(() => sb.from('gastos_app').insert(novos.slice(i, i + 200))); if (error) throw error; }
+        return novos.length;
+      },
+      async desfazerLote(lote) {
+        if (demo) { this._sv(this._ls().filter((x) => x.lote !== lote)); return; }
+        const { error } = await sb.from('gastos_app').delete().eq('household_id', household.id).eq('lote', lote); if (error) throw error;
       },
       async apagar(id) {
         if (demo) { this._sv(this._ls().filter((x) => x.id !== id)); return; }
